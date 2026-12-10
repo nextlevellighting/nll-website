@@ -18,7 +18,7 @@ export default function Header() {
     <header className="site-header">
       <div className="container header-inner">
         <Link href="/" className="logo" onClick={() => setOpen(false)}>
-          <img src="/logo.svg" alt="Next Level Lighting" />
+          <img src="/logo.png" alt="Next Level Lighting" />
         </Link>
 
         <button className="menu-toggle" onClick={() => setOpen(!open)} aria-label="Menu">

@@ -15,7 +15,7 @@ export default function Footer() {
         </nav>
       </div>
       <div className="container muted small">
-        © {new Date().getFullYear()} Next Level Lighting. All rights reserved.
+        © {new Date().getFullYear()} Next Level Lighting &amp; Wiring LLC. All rights reserved.
       </div>
     </footer>
   );

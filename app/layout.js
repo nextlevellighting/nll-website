@@ -1,11 +1,14 @@
 import './globals.css';
+import { Anton } from 'next/font/google';
+
+const heading = Anton({ weight: '400', subsets: ['latin'], variable: '--font-heading' });
 import { CartProvider } from '@/components/CartProvider';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 
 export const metadata = {
   title: {
-    default: 'Next Level Lighting | Rock Lights, Mounts & Controllers',
+    default: 'Next Level Lighting & Wiring | Rock Lights, Mounts & Controllers',
     template: '%s | Next Level Lighting',
   },
   description:
@@ -14,7 +17,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" className={heading.variable}>
       <body>
         <CartProvider>
           <Header />
