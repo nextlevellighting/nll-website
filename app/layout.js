@@ -1,0 +1,27 @@
+import './globals.css';
+import { CartProvider } from '@/components/CartProvider';
+import Header from '@/components/Header';
+import Footer from '@/components/Footer';
+
+export const metadata = {
+  title: {
+    default: 'Next Level Lighting | Rock Lights, Mounts & Controllers',
+    template: '%s | Next Level Lighting',
+  },
+  description:
+    'Rock lights, magnetic mounts and lighting controllers for trucks, Jeeps and off-road rigs.',
+};
+
+export default function RootLayout({ children }) {
+  return (
+    <html lang="en">
+      <body>
+        <CartProvider>
+          <Header />
+          <main>{children}</main>
+          <Footer />
+        </CartProvider>
+      </body>
+    </html>
+  );
+}

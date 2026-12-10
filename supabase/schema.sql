@@ -1,0 +1,145 @@
+-- Next Level Lighting website database
+-- Paste this whole file into Supabase → SQL Editor → New query → Run.
+-- Safe to run more than once.
+
+-- ============ TABLES ============
+
+create table if not exists public.products (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique not null,
+  name text not null,
+  category text default '',
+  short_description text default '',
+  description text default '',
+  specs text default '',               -- one spec per line
+  price_cents integer not null default 0,
+  image_url text default '',
+  status text not null default 'active' check (status in ('active', 'coming_soon', 'hidden')),
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.quotes (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  email text not null,
+  phone text default '',
+  vehicle text default '',
+  message text not null,
+  handled boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.orders (
+  id uuid primary key default gen_random_uuid(),
+  stripe_session_id text unique,
+  status text not null default 'pending',   -- pending, paid, shipped, cancelled
+  items jsonb not null default '[]',
+  total_cents integer not null default 0,
+  email text default '',
+  customer_name text default '',
+  shipping jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- People allowed into /admin
+create table if not exists public.admins (
+  user_id uuid primary key references auth.users(id) on delete cascade
+);
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (select 1 from public.admins where user_id = auth.uid());
+$$;
+
+-- ============ SECURITY RULES ============
+
+alter table public.products enable row level security;
+alter table public.quotes   enable row level security;
+alter table public.orders   enable row level security;
+alter table public.admins   enable row level security;
+
+-- Products: anyone can see non-hidden products; only admins change them
+drop policy if exists "public read products" on public.products;
+create policy "public read products" on public.products
+  for select using (status <> 'hidden' or public.is_admin());
+
+drop policy if exists "admin write products" on public.products;
+create policy "admin write products" on public.products
+  for all using (public.is_admin()) with check (public.is_admin());
+
+-- Quotes: anyone can send one; only admins can read/edit them
+drop policy if exists "anyone send quote" on public.quotes;
+create policy "anyone send quote" on public.quotes
+  for insert with check (true);
+
+drop policy if exists "admin manage quotes" on public.quotes;
+create policy "admin manage quotes" on public.quotes
+  for all using (public.is_admin()) with check (public.is_admin());
+
+-- Orders: created by the server; only admins can read/edit
+drop policy if exists "admin manage orders" on public.orders;
+create policy "admin manage orders" on public.orders
+  for all using (public.is_admin()) with check (public.is_admin());
+
+-- Admins: a logged-in user can check whether they are an admin
+drop policy if exists "see own admin row" on public.admins;
+create policy "see own admin row" on public.admins
+  for select using (user_id = auth.uid());
+
+-- ============ PHOTO STORAGE ============
+
+insert into storage.buckets (id, name, public)
+values ('product-images', 'product-images', true)
+on conflict (id) do nothing;
+
+drop policy if exists "public read product images" on storage.objects;
+create policy "public read product images" on storage.objects
+  for select using (bucket_id = 'product-images');
+
+drop policy if exists "admin upload product images" on storage.objects;
+create policy "admin upload product images" on storage.objects
+  for insert with check (bucket_id = 'product-images' and public.is_admin());
+
+drop policy if exists "admin change product images" on storage.objects;
+create policy "admin change product images" on storage.objects
+  for update using (bucket_id = 'product-images' and public.is_admin());
+
+drop policy if exists "admin delete product images" on storage.objects;
+create policy "admin delete product images" on storage.objects
+  for delete using (bucket_id = 'product-images' and public.is_admin());
+
+-- ============ STARTER PRODUCTS ============
+-- Edit these from /admin later.
+
+insert into public.products (slug, name, category, short_description, description, specs, price_cents, status, sort_order)
+values
+  ('rock-light-kit', 'Rock Light Kit', 'Rock Lights',
+   'Bright 6000K white rock lights for trucks, Jeeps and UTVs.',
+   'Light up the trail, the campsite or the work site. Sealed, potted lights built to take mud, water and road grime.',
+   E'12V DC\n6000K cool white\nFully potted and waterproof\nIncludes wiring harness and switch',
+   14999, 'active', 1),
+  ('magnetic-rock-light-mount', 'Magnetic Rock Light Mount', 'Mounts',
+   'No-drill cup-magnet mount — bolt your light on and stick it anywhere steel.',
+   'Our magnetic mounts let you place rock lights without drilling your frame. The light bolts on top; strong cup magnets hold it in place.',
+   E'Strong cup magnets\nNo drilling\nBuilt to handle road conditions and truck oils',
+   1999, 'active', 2),
+  ('lighting-controller-switch-panel', 'Lighting Controller + Switch Panel', 'Controllers',
+   'Run all your lights and accessories from one clean switch panel.',
+   'A 10-output lighting controller with a matching switch panel, plus an expansion module for even more outputs. Coming soon.',
+   E'10 outputs on the main controller\nExpansion module adds more outputs\nPlug-and-play connectors',
+   0, 'coming_soon', 3)
+on conflict (slug) do nothing;
+
+-- ============ MAKE YOURSELF AN ADMIN ============
+-- 1) Supabase → Authentication → Users → Add user (your email + a password)
+-- 2) Change the email below to yours, then run just these lines:
+--
+-- insert into public.admins (user_id)
+-- select id from auth.users where email = 'you@example.com'
+-- on conflict do nothing;
