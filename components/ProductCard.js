@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { formatPrice } from '@/lib/products';
+import { priceLabel } from '@/lib/products';
 
 export default function ProductCard({ product }) {
   const comingSoon = product.status === 'coming_soon';
@@ -17,7 +17,7 @@ export default function ProductCard({ product }) {
         <span className="category">{product.category}</span>
         <h3>{product.name}</h3>
         <p className="muted">{product.short_description}</p>
-        <span className="price">{comingSoon ? 'Coming soon' : formatPrice(product.price_cents)}</span>
+        <span className="price">{comingSoon ? 'Coming soon' : priceLabel(product)}</span>
       </div>
     </Link>
   );

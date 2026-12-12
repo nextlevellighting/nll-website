@@ -24,20 +24,24 @@ export function CartProvider({ children }) {
     } catch {}
   }, [items, loaded]);
 
-  function addItem(product, qty = 1) {
+  // variant is optional — pass the chosen option for products that have them
+  function addItem(product, qty = 1, variant = null) {
+    const key = variant ? variant.id : product.id;
     setItems((prev) => {
-      const existing = prev.find((i) => i.id === product.id);
+      const existing = prev.find((i) => i.id === key);
       if (existing) {
-        return prev.map((i) => (i.id === product.id ? { ...i, qty: i.qty + qty } : i));
+        return prev.map((i) => (i.id === key ? { ...i, qty: i.qty + qty } : i));
       }
       return [
         ...prev,
         {
-          id: product.id,
+          id: key,
+          product_id: product.id,
+          variant_id: variant ? variant.id : null,
           slug: product.slug,
-          name: product.name,
-          price_cents: product.price_cents,
-          image_url: product.image_url,
+          name: variant ? `${product.name} — ${variant.name}` : product.name,
+          price_cents: variant ? variant.price_cents : product.price_cents,
+          image_url: (variant && variant.image_url) || product.image_url,
           qty,
         },
       ];

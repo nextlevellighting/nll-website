@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
-import { formatPrice } from '@/lib/products';
+import { formatPrice, priceLabel } from '@/lib/products';
 
 const EMPTY_PRODUCT = {
   name: '',
@@ -153,8 +153,10 @@ function ProductsAdmin() {
   const [editing, setEditing] = useState(null);
 
   async function load() {
-    const { data } = await getSupabase().from('products').select('*').order('sort_order');
-    setProducts(data || []);
+    const supabase = getSupabase();
+    let res = await supabase.from('products').select('*, product_variants(*)').order('sort_order');
+    if (res.error) res = await supabase.from('products').select('*').order('sort_order');
+    setProducts(res.data || []);
   }
   useEffect(() => {
     load();
@@ -187,14 +189,24 @@ function ProductsAdmin() {
               <div>
                 <strong>{p.name}</strong>
                 <div className="muted small">
-                  {p.status === 'coming_soon' ? 'Coming soon' : formatPrice(p.price_cents)} · {p.status}
+                  {p.status === 'coming_soon' ? 'Coming soon' : priceLabel(p)} · {p.status}
+                  {(p.product_variants || []).length > 0 ? ` · ${p.product_variants.length} options` : ''}
                 </div>
               </div>
             </div>
             <div className="row-actions">
               <button
                 className="btn btn-small btn-outline"
-                onClick={() => setEditing({ ...p, price: (p.price_cents / 100).toFixed(2) })}
+                onClick={() =>
+                  setEditing({
+                    ...p,
+                    price: (p.price_cents / 100).toFixed(2),
+                    variants: (p.product_variants || [])
+                      .slice()
+                      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+                      .map((v) => ({ ...v, price: (v.price_cents / 100).toFixed(2) })),
+                  })
+                }
               >
                 Edit
               </button>
@@ -208,6 +220,8 @@ function ProductsAdmin() {
 
 function ProductForm({ initial, onDone }) {
   const [p, setP] = useState(initial);
+  const [variants, setVariants] = useState(initial.variants || []);
+  const [removedVariantIds, setRemovedVariantIds] = useState([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const isNew = !initial.id;
@@ -223,8 +237,8 @@ function ProductForm({ initial, onDone }) {
     };
   }
 
-  async function uploadPhoto(e) {
-    const file = e.target.files?.[0];
+  // Uploads a photo and passes its web address to onUrl
+  async function upload(file, onUrl) {
     if (!file) return;
     setBusy(true);
     setMsg('Uploading photo…');
@@ -236,10 +250,37 @@ function ProductForm({ initial, onDone }) {
       setMsg('Upload failed: ' + error.message);
     } else {
       const { data } = supabase.storage.from('product-images').getPublicUrl(path);
-      setP((prev) => ({ ...prev, image_url: data.publicUrl }));
+      onUrl(data.publicUrl);
       setMsg('Photo uploaded. Click Save to keep it.');
     }
     setBusy(false);
+  }
+
+  function uploadPhoto(e) {
+    upload(e.target.files?.[0], (url) => setP((prev) => ({ ...prev, image_url: url })));
+  }
+
+  function updateVariant(index, field, value) {
+    setVariants((prev) => prev.map((v, i) => (i === index ? { ...v, [field]: value } : v)));
+  }
+
+  function addVariant() {
+    setVariants((prev) => [...prev, { name: '', price: p.price || '', image_url: '', active: true }]);
+  }
+
+  function moveVariant(index, dir) {
+    setVariants((prev) => {
+      const next = prev.slice();
+      const [item] = next.splice(index, 1);
+      next.splice(index + dir, 0, item);
+      return next;
+    });
+  }
+
+  function removeVariant(index) {
+    const v = variants[index];
+    if (v.id) setRemovedVariantIds((prev) => [...prev, v.id]);
+    setVariants((prev) => prev.filter((_, i) => i !== index));
   }
 
   async function save(e) {
@@ -259,14 +300,54 @@ function ProductForm({ initial, onDone }) {
       sort_order: parseInt(p.sort_order, 10) || 0,
     };
     const supabase = getSupabase();
-    const { error } = isNew
-      ? await supabase.from('products').insert(row)
-      : await supabase.from('products').update(row).eq('id', p.id);
-    setBusy(false);
-    if (error) {
-      setMsg('Save failed: ' + error.message);
-      return;
+    let productId = p.id;
+    if (isNew) {
+      const { data, error } = await supabase.from('products').insert(row).select('id').single();
+      if (error) {
+        setBusy(false);
+        setMsg('Save failed: ' + error.message);
+        return;
+      }
+      productId = data.id;
+    } else {
+      const { error } = await supabase.from('products').update(row).eq('id', p.id);
+      if (error) {
+        setBusy(false);
+        setMsg('Save failed: ' + error.message);
+        return;
+      }
     }
+
+    // Save options
+    if (removedVariantIds.length > 0) {
+      const { error } = await supabase.from('product_variants').delete().in('id', removedVariantIds);
+      if (error) {
+        setBusy(false);
+        setMsg('Removing options failed: ' + error.message);
+        return;
+      }
+    }
+    for (let i = 0; i < variants.length; i++) {
+      const v = variants[i];
+      if (!v.name.trim()) continue;
+      const vrow = {
+        product_id: productId,
+        name: v.name.trim(),
+        price_cents: Math.round(parseFloat(v.price || '0') * 100) || 0,
+        image_url: v.image_url || '',
+        active: v.active !== false,
+        sort_order: i + 1,
+      };
+      const { error } = v.id
+        ? await supabase.from('product_variants').update(vrow).eq('id', v.id)
+        : await supabase.from('product_variants').insert(vrow);
+      if (error) {
+        setBusy(false);
+        setMsg('Saving option "' + v.name + '" failed: ' + error.message);
+        return;
+      }
+    }
+    setBusy(false);
     onDone();
   }
 
@@ -298,7 +379,7 @@ function ProductForm({ initial, onDone }) {
         </div>
         <div className="form-row">
           <label>
-            Price ($)
+            Price ($){variants.length > 0 ? ' — not used, each option has its own price' : ''}
             <input type="number" step="0.01" min="0" value={p.price} onChange={update('price')} />
           </label>
           <label>
@@ -337,6 +418,57 @@ function ProductForm({ initial, onDone }) {
           {p.image_url && <img src={p.image_url} alt="" style={{ maxWidth: 240, borderRadius: 8 }} />}
           <input type="file" accept="image/*" onChange={uploadPhoto} />
         </label>
+        <div className="variants">
+          <div className="options-label">Options (versions)</div>
+          <p className="muted small" style={{ margin: 0 }}>
+            Add options if this product comes in different versions, like 4-pod / 8-pod or white / RGB.
+            Customers pick one before adding to cart. Leave empty if there&apos;s only one version.
+          </p>
+          {variants.map((v, i) => (
+            <div key={v.id || `new-${i}`} className="variant-row">
+              <input
+                placeholder="Option name, e.g. 8-pod kit"
+                value={v.name}
+                onChange={(e) => updateVariant(i, 'name', e.target.value)}
+              />
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="Price $"
+                value={v.price}
+                onChange={(e) => updateVariant(i, 'price', e.target.value)}
+              />
+              <label className="variant-check">
+                <input
+                  type="checkbox"
+                  checked={v.active !== false}
+                  onChange={(e) => updateVariant(i, 'active', e.target.checked)}
+                />
+                For sale
+              </label>
+              <label className="variant-photo">
+                {v.image_url ? <img src={v.image_url} alt="" className="cart-thumb" /> : 'Photo'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(e) => upload(e.target.files?.[0], (url) => updateVariant(i, 'image_url', url))}
+                />
+              </label>
+              <div className="row-actions">
+                <button type="button" className="btn btn-small btn-outline" disabled={i === 0} onClick={() => moveVariant(i, -1)}>↑</button>
+                <button type="button" className="btn btn-small btn-outline" disabled={i === variants.length - 1} onClick={() => moveVariant(i, 1)}>↓</button>
+                <button type="button" className="btn btn-small btn-danger" onClick={() => removeVariant(i)}>Remove</button>
+              </div>
+            </div>
+          ))}
+          <div>
+            <button type="button" className="btn btn-small btn-outline" onClick={addVariant}>
+              + Add option
+            </button>
+          </div>
+        </div>
         {msg && <div className="alert alert-success">{msg}</div>}
         <div className="row-actions">
           <button className="btn btn-primary" disabled={busy}>

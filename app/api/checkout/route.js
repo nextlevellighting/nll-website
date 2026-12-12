@@ -23,8 +23,12 @@ export async function POST(request) {
   }
 
   const wanted = (Array.isArray(body.items) ? body.items : [])
-    .map((i) => ({ id: String(i.id), qty: Math.min(99, Math.max(0, parseInt(i.qty, 10) || 0)) }))
-    .filter((i) => i.qty > 0);
+    .map((i) => ({
+      product_id: String(i.product_id || i.id || ''),
+      variant_id: i.variant_id ? String(i.variant_id) : null,
+      qty: Math.min(99, Math.max(0, parseInt(i.qty, 10) || 0)),
+    }))
+    .filter((i) => i.qty > 0 && i.product_id);
   if (wanted.length === 0) {
     return NextResponse.json({ error: 'Your cart is empty.' }, { status: 400 });
   }
@@ -32,21 +36,45 @@ export async function POST(request) {
   const { data: products, error } = await supabase
     .from('products')
     .select('id, name, price_cents, status, image_url')
-    .in('id', wanted.map((i) => i.id));
+    .in('id', wanted.map((i) => i.product_id));
   if (error) {
     return NextResponse.json({ error: 'Could not load products.' }, { status: 500 });
   }
 
+  // Options for these products (empty if the options table isn't set up)
+  const { data: variantRows } = await supabase
+    .from('product_variants')
+    .select('id, product_id, name, price_cents, image_url, active')
+    .in('product_id', wanted.map((i) => i.product_id));
+  const variants = variantRows || [];
+
+  const unavailable = NextResponse.json(
+    { error: 'One of the items in your cart is no longer available. Please remove it and try again.' },
+    { status: 400 }
+  );
+
   const lines = [];
   for (const w of wanted) {
-    const p = (products || []).find((x) => x.id === w.id);
-    if (!p || p.status !== 'active' || p.price_cents <= 0) {
-      return NextResponse.json(
-        { error: 'One of the items in your cart is no longer available. Please remove it and try again.' },
-        { status: 400 }
-      );
+    const p = (products || []).find((x) => x.id === w.product_id);
+    if (!p || p.status !== 'active') return unavailable;
+    const options = variants.filter((v) => v.product_id === p.id && v.active);
+
+    if (options.length > 0) {
+      // Product has options: the customer must have picked one of them
+      const v = options.find((x) => x.id === w.variant_id);
+      if (!v || v.price_cents <= 0) return unavailable;
+      lines.push({
+        id: p.id,
+        variant_id: v.id,
+        name: `${p.name} — ${v.name}`,
+        price_cents: v.price_cents,
+        image_url: v.image_url || p.image_url,
+        qty: w.qty,
+      });
+    } else {
+      if (w.variant_id || p.price_cents <= 0) return unavailable;
+      lines.push({ ...p, variant_id: null, qty: w.qty });
     }
-    lines.push({ ...p, qty: w.qty });
   }
 
   const origin = request.headers.get('origin') || new URL(request.url).origin;
@@ -91,7 +119,13 @@ export async function POST(request) {
   await supabase.from('orders').insert({
     stripe_session_id: session.id,
     status: 'pending',
-    items: lines.map((l) => ({ id: l.id, name: l.name, qty: l.qty, price_cents: l.price_cents })),
+    items: lines.map((l) => ({
+      id: l.id,
+      variant_id: l.variant_id,
+      name: l.name,
+      qty: l.qty,
+      price_cents: l.price_cents,
+    })),
     total_cents: total,
   });
 

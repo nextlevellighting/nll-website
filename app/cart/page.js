@@ -17,7 +17,13 @@ export default function CartPage() {
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: items.map((i) => ({ id: i.id, qty: i.qty })) }),
+        body: JSON.stringify({
+          items: items.map((i) => ({
+            product_id: i.product_id || i.id,
+            variant_id: i.variant_id || null,
+            qty: i.qty,
+          })),
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.url) throw new Error(data.error || 'Checkout failed');
