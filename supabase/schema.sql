@@ -57,6 +57,19 @@ as $$
   select exists (select 1 from public.admins where user_id = auth.uid());
 $$;
 
+-- ============ API ACCESS ============
+-- New Supabase projects don't expose tables to the website until granted.
+-- The security rules below still decide what each person can actually do.
+
+grant select on public.products to anon, authenticated;
+grant insert, update, delete on public.products to authenticated;
+grant insert on public.quotes to anon, authenticated;
+grant select, update, delete on public.quotes to authenticated;
+grant select, update, delete on public.orders to authenticated;
+grant select on public.admins to authenticated;
+grant all on public.products, public.quotes, public.orders, public.admins to service_role;
+grant execute on function public.is_admin() to anon, authenticated;
+
 -- ============ SECURITY RULES ============
 
 alter table public.products enable row level security;
