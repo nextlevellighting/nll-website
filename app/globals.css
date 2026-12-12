@@ -240,7 +240,11 @@ textarea { min-height: 130px; resize: vertical; }
   font-weight: 600;
 }
 .option:hover { border-color: var(--accent); }
+.option { text-align: left; min-width: 120px; min-height: 56px; }
 .option.active { border-color: var(--accent); background: rgba(24, 145, 200, 0.1); color: var(--accent-dark); }
+.option-name { display: block; }
+.option-price { display: block; font-size: 0.9rem; font-weight: 600; color: var(--muted); margin-top: 2px; }
+.options-picked { color: var(--accent-dark); font-weight: 600; }
 
 /* Admin option editor */
 .variants { display: grid; gap: 10px; padding: 16px; border: 1px dashed var(--border); border-radius: var(--radius); }

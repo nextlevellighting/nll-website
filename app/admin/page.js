@@ -204,7 +204,7 @@ function ProductsAdmin() {
                     variants: (p.product_variants || [])
                       .slice()
                       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-                      .map((v) => ({ ...v, price: (v.price_cents / 100).toFixed(2) })),
+                      .map((v) => ({ ...v, price: v.price_cents > 0 ? (v.price_cents / 100).toFixed(2) : '' })),
                   })
                 }
               >
@@ -265,7 +265,7 @@ function ProductForm({ initial, onDone }) {
   }
 
   function addVariant() {
-    setVariants((prev) => [...prev, { name: '', price: p.price || '', image_url: '', active: true }]);
+    setVariants((prev) => [...prev, { name: '', price: '', image_url: '', active: true }]);
   }
 
   function moveVariant(index, dir) {
@@ -379,8 +379,13 @@ function ProductForm({ initial, onDone }) {
         </div>
         <div className="form-row">
           <label>
-            Price ($){variants.length > 0 ? ' — not used, each option has its own price' : ''}
+            {variants.length > 0 ? 'Main price ($)' : 'Price ($)'}
             <input type="number" step="0.01" min="0" value={p.price} onChange={update('price')} />
+            {variants.length > 0 && (
+              <span className="muted small" style={{ fontWeight: 500 }}>
+                Used for any option with no price of its own
+              </span>
+            )}
           </label>
           <label>
             Category
@@ -422,7 +427,8 @@ function ProductForm({ initial, onDone }) {
           <div className="options-label">Options (versions)</div>
           <p className="muted small" style={{ margin: 0 }}>
             Add options if this product comes in different versions, like 4-pod / 8-pod or white / RGB.
-            Customers pick one before adding to cart. Leave empty if there&apos;s only one version.
+            Customers pick one before adding to cart. Leave an option&apos;s price blank to use the main
+            price. Leave this list empty if there&apos;s only one version.
           </p>
           {variants.map((v, i) => (
             <div key={v.id || `new-${i}`} className="variant-row">
@@ -435,7 +441,7 @@ function ProductForm({ initial, onDone }) {
                 type="number"
                 step="0.01"
                 min="0"
-                placeholder="Price $"
+                placeholder={p.price ? `${p.price} (main)` : 'Price (optional)'}
                 value={v.price}
                 onChange={(e) => updateVariant(i, 'price', e.target.value)}
               />

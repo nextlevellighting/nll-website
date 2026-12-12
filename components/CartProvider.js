@@ -40,7 +40,7 @@ export function CartProvider({ children }) {
           variant_id: variant ? variant.id : null,
           slug: product.slug,
           name: variant ? `${product.name} — ${variant.name}` : product.name,
-          price_cents: variant ? variant.price_cents : product.price_cents,
+          price_cents: variant && variant.price_cents > 0 ? variant.price_cents : product.price_cents,
           image_url: (variant && variant.image_url) || product.image_url,
           qty,
         },

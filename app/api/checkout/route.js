@@ -62,12 +62,15 @@ export async function POST(request) {
     if (options.length > 0) {
       // Product has options: the customer must have picked one of them
       const v = options.find((x) => x.id === w.variant_id);
-      if (!v || v.price_cents <= 0) return unavailable;
+      if (!v) return unavailable;
+      // Options left blank use the product's main price
+      const price = v.price_cents > 0 ? v.price_cents : p.price_cents;
+      if (price <= 0) return unavailable;
       lines.push({
         id: p.id,
         variant_id: v.id,
         name: `${p.name} — ${v.name}`,
-        price_cents: v.price_cents,
+        price_cents: price,
         image_url: v.image_url || p.image_url,
         qty: w.qty,
       });

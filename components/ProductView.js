@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useCart } from './CartProvider';
-import { activeVariants, formatPrice } from '@/lib/products';
+import { activeVariants, formatPrice, variantPrice } from '@/lib/products';
 
 export default function ProductView({ product }) {
   const { addItem } = useCart();
@@ -14,7 +14,7 @@ export default function ProductView({ product }) {
 
   const variant = variants.find((v) => v.id === selectedId) || null;
   const comingSoon = product.status === 'coming_soon';
-  const price = variant ? variant.price_cents : product.price_cents;
+  const price = variantPrice(product, variant);
   const image = (variant && variant.image_url) || product.image_url;
   const specs = (product.specs || '')
     .split('\n')
@@ -41,7 +41,9 @@ export default function ProductView({ product }) {
 
         {variants.length > 0 && (
           <div className="options">
-            <div className="options-label">Option</div>
+            <div className="options-label">
+              Option: <span className="options-picked">{variant ? variant.name : ''}</span>
+            </div>
             <div className="option-list">
               {variants.map((v) => (
                 <button
@@ -53,7 +55,8 @@ export default function ProductView({ product }) {
                     setAdded(false);
                   }}
                 >
-                  {v.name}
+                  <span className="option-name">{v.name}</span>
+                  {!comingSoon && <span className="option-price">{formatPrice(variantPrice(product, v))}</span>}
                 </button>
               ))}
             </div>
@@ -83,7 +86,7 @@ export default function ProductView({ product }) {
                 setAdded(true);
               }}
             >
-              Add to cart
+              Add to cart — {formatPrice(price * qty)}
             </button>
             {added && (
               <Link href="/cart" className="btn btn-outline">
