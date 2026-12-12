@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import AddToCart from '@/components/AddToCart';
 import { formatPrice, getProductBySlug } from '@/lib/products';
 
-export const revalidate = 60;
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
