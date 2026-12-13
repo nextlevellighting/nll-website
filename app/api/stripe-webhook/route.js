@@ -55,7 +55,7 @@ export async function POST(request) {
       .from('orders')
       .update({
         status: s.payment_status === 'paid' ? 'paid' : 'pending',
-        email: s.customer_details?.email || '',
+        email: (s.customer_details?.email || '').toLowerCase(),
         customer_name: s.customer_details?.name || shipping?.name || '',
         shipping: shipping
           ? { ...shipping, phone: s.customer_details?.phone || '' }
@@ -63,6 +63,27 @@ export async function POST(request) {
         total_cents: s.amount_total ?? undefined,
       })
       .eq('stripe_session_id', s.id);
+
+    // Signed-in customer with no saved address yet: save this one to their account
+    const { data: order } = await supabase.from('orders').select('user_id').eq('stripe_session_id', s.id).maybeSingle();
+    if (order?.user_id && shipping?.address) {
+      const { data: prof } = await supabase.from('profiles').select('*').eq('id', order.user_id).maybeSingle();
+      if (prof && !prof.address_line1) {
+        const a = shipping.address;
+        await supabase
+          .from('profiles')
+          .update({
+            full_name: prof.full_name || shipping.name || s.customer_details?.name || '',
+            phone: prof.phone || s.customer_details?.phone || '',
+            address_line1: a.line1 || '',
+            address_line2: a.line2 || '',
+            city: a.city || '',
+            state: a.state || '',
+            postal_code: a.postal_code || '',
+          })
+          .eq('id', order.user_id);
+      }
+    }
   }
 
   if (event.type === 'checkout.session.expired') {
