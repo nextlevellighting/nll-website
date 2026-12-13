@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { formatPrice, priceLabel, productImages, queryProducts } from '@/lib/products';
+import { CARRIERS, trackingLink } from '@/lib/tracking';
 
 const EMPTY_PRODUCT = {
   option_label: '',
@@ -129,7 +130,7 @@ function Dashboard({ email }) {
   return (
     <>
       <div className="admin-tabs">
-        {['products', 'orders', 'quotes'].map((t) => (
+        {['products', 'orders', 'quotes', 'deals'].map((t) => (
           <button key={t} className={tab === t ? 'btn btn-small active' : 'btn btn-small'} onClick={() => setTab(t)}>
             {t[0].toUpperCase() + t.slice(1)}
           </button>
@@ -143,6 +144,7 @@ function Dashboard({ email }) {
       {tab === 'products' && <ProductsAdmin />}
       {tab === 'orders' && <OrdersAdmin />}
       {tab === 'quotes' && <QuotesAdmin />}
+      {tab === 'deals' && <DealsAdmin />}
     </>
   );
 }
@@ -775,9 +777,12 @@ function OrdersAdmin() {
           const a = o.shipping?.address;
           return (
             <div key={o.id} className="admin-item" style={{ alignItems: 'start' }}>
-              <div>
+              <div style={{ flex: 1, minWidth: 260 }}>
                 <strong>{o.customer_name || o.email || 'Unknown customer'}</strong>{' '}
-                <span className="muted small">{new Date(o.created_at).toLocaleString()}</span>
+                <span className="muted small">
+                  #{o.id.slice(0, 8).toUpperCase()} · {new Date(o.created_at).toLocaleString()}
+                </span>
+                {o.user_id && <span className="status-pill status-shipped" style={{ marginLeft: 8 }}>Account</span>}
                 <div className="small">{o.email}{o.shipping?.phone ? ` · ${o.shipping.phone}` : ''}</div>
                 <ul className="small" style={{ margin: '8px 0', paddingLeft: 18 }}>
                   {(o.items || []).map((i, n) => (
@@ -793,6 +798,7 @@ function OrdersAdmin() {
                   </div>
                 )}
                 <div className="price" style={{ marginTop: 6 }}>{formatPrice(o.total_cents)}</div>
+                {o.status !== 'pending' && o.status !== 'cancelled' && <TrackingEditor order={o} onSaved={load} />}
               </div>
               <select value={o.status} onChange={(e) => setStatus(o.id, e.target.value)} style={{ width: 'auto' }}>
                 <option value="pending">Pending</option>
@@ -805,6 +811,150 @@ function OrdersAdmin() {
         })}
       </div>
     </>
+  );
+}
+
+// Carrier + tracking number for one order. Saving also marks it Shipped.
+function TrackingEditor({ order, onSaved }) {
+  const [carrier, setCarrier] = useState(order.tracking_carrier || 'usps');
+  const [number, setNumber] = useState(order.tracking_number || '');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const link = trackingLink(order.tracking_carrier, order.tracking_number);
+
+  async function save() {
+    setBusy(true);
+    setMsg('');
+    const changes = { tracking_carrier: carrier, tracking_number: number.trim() };
+    if (number.trim() && order.status === 'paid') {
+      changes.status = 'shipped';
+      changes.shipped_at = new Date().toISOString();
+    }
+    const { error } = await getSupabase().from('orders').update(changes).eq('id', order.id);
+    setBusy(false);
+    if (error) {
+      setMsg(/tracking/.test(error.message) ? 'Run add-customer-accounts.sql in Supabase first.' : 'Save failed: ' + error.message);
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <div className="tracking-editor">
+      <select value={carrier} onChange={(e) => setCarrier(e.target.value)} aria-label="Carrier" style={{ width: 'auto' }}>
+        {CARRIERS.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="Tracking number" aria-label="Tracking number" />
+      <button type="button" className="btn btn-small btn-primary" onClick={save} disabled={busy}>
+        {busy ? 'Saving…' : order.tracking_number ? 'Update tracking' : 'Add tracking'}
+      </button>
+      {link && (
+        <a href={link} target="_blank" rel="noopener noreferrer" className="small" style={{ color: 'var(--accent-dark)' }}>
+          Check it →
+        </a>
+      )}
+      {msg && <span className="small" style={{ color: '#9b1c1c' }}>{msg}</span>}
+    </div>
+  );
+}
+
+/* ================= DEALS ================= */
+
+function DealsAdmin() {
+  const [deals, setDeals] = useState(null);
+  const [error, setError] = useState('');
+
+  async function load() {
+    const { data, error: err } = await getSupabase().from('deals').select('*').order('sort_order').order('created_at');
+    if (err) setError(/deals/.test(err.message) ? 'Run add-customer-accounts.sql in Supabase to turn on deals.' : err.message);
+    setDeals(data || []);
+  }
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function add() {
+    const { error: err } = await getSupabase()
+      .from('deals')
+      .insert({ title: 'New deal', body: '', code: '', active: false, sort_order: (deals?.length || 0) + 1 });
+    if (err) setError(err.message);
+    load();
+  }
+
+  return (
+    <>
+      <p className="muted small">
+        Deals show on signed-in customers&apos; <strong>My account</strong> page. Turn one on when it&apos;s ready.
+      </p>
+      {error && <div className="alert alert-error" style={{ marginBottom: 12 }}>{error}</div>}
+      <p>
+        <button className="btn btn-primary" onClick={add}>+ Add deal</button>
+      </p>
+      <div className="admin-list">
+        {(deals || []).map((d) => (
+          <DealEditor key={d.id} deal={d} onChanged={load} />
+        ))}
+        {deals && deals.length === 0 && !error && <p className="muted">No deals yet.</p>}
+      </div>
+    </>
+  );
+}
+
+function DealEditor({ deal, onChanged }) {
+  const [d, setD] = useState(deal);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const set = (field) => (e) => setD({ ...d, [field]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+
+  async function save() {
+    setBusy(true);
+    const { error } = await getSupabase()
+      .from('deals')
+      .update({ title: d.title, body: d.body, code: d.code.trim(), active: d.active })
+      .eq('id', d.id);
+    setBusy(false);
+    setMsg(error ? 'Save failed: ' + error.message : 'Saved.');
+    if (!error) onChanged();
+  }
+
+  async function remove() {
+    if (!window.confirm(`Delete the deal "${d.title}"?`)) return;
+    await getSupabase().from('deals').delete().eq('id', d.id);
+    onChanged();
+  }
+
+  return (
+    <div className={d.active ? 'admin-item' : 'admin-item faded'} style={{ alignItems: 'start' }}>
+      <div className="form" style={{ flex: 1, maxWidth: 'none', gap: 10 }}>
+        <div className="form-row">
+          <label>
+            Title
+            <input value={d.title} onChange={set('title')} placeholder="e.g. 10% off rock light kits" />
+          </label>
+          <label>
+            Code (optional)
+            <input value={d.code} onChange={set('code')} placeholder="e.g. TRAIL10" />
+          </label>
+        </div>
+        <label>
+          Details
+          <textarea value={d.body} onChange={set('body')} style={{ minHeight: 70 }} placeholder="What the deal is and when it ends" />
+        </label>
+        <label className="variant-check">
+          <input type="checkbox" checked={d.active} onChange={set('active')} />
+          Show to customers
+        </label>
+      </div>
+      <div className="row-actions" style={{ flexDirection: 'column' }}>
+        <button className="btn btn-small btn-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        <button className="btn btn-small btn-danger" onClick={remove}>Delete</button>
+        {msg && <span className="small muted">{msg}</span>}
+      </div>
+    </div>
   );
 }
 

@@ -2,6 +2,7 @@ import './globals.css';
 import { Anton } from 'next/font/google';
 
 const heading = Anton({ weight: '400', subsets: ['latin'], variable: '--font-heading' });
+import { AuthProvider } from '@/components/AuthProvider';
 import { CartProvider } from '@/components/CartProvider';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
@@ -19,11 +20,13 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" className={heading.variable}>
       <body>
-        <CartProvider>
-          <Header />
-          <main>{children}</main>
-          <Footer />
-        </CartProvider>
+        <AuthProvider>
+          <CartProvider>
+            <Header />
+            <main>{children}</main>
+            <Footer />
+          </CartProvider>
+        </AuthProvider>
       </body>
     </html>
   );

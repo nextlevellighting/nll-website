@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useAuth } from '@/components/AuthProvider';
 import { useCart } from '@/components/CartProvider';
 import { formatPrice } from '@/lib/products';
 
 export default function CartPage() {
   const { items, setQty, subtotal, loaded } = useCart();
+  const { user, session, ready } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -14,9 +16,12 @@ export default function CartPage() {
     setLoading(true);
     setError('');
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      // Signed-in customers: link the order to their account
+      if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`;
       const res = await fetch('/api/checkout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           items: items.map((i) => ({
             product_id: i.product_id || i.id,
@@ -100,10 +105,35 @@ export default function CartPage() {
                   <div className="muted small">Subtotal (shipping and tax at checkout)</div>
                   <div className="price">{formatPrice(subtotal)}</div>
                 </div>
-                <button className="btn btn-primary" onClick={checkout} disabled={loading}>
-                  {loading ? 'Loading checkout…' : 'Checkout'}
-                </button>
+                {ready && user && (
+                  <button className="btn btn-primary" onClick={checkout} disabled={loading}>
+                    {loading ? 'Loading checkout…' : 'Checkout'}
+                  </button>
+                )}
               </div>
+              {ready && user && (
+                <p className="muted small" style={{ textAlign: 'right', marginTop: 8 }}>
+                  Signed in as {user.email} — your info will be filled in for you.
+                </p>
+              )}
+              {ready && !user && (
+                <div className="checkout-choice">
+                  <p className="muted small" style={{ margin: 0 }}>
+                    Sign in to track your order and get special deals — or check out as a guest.
+                  </p>
+                  <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+                    <Link href="/login?next=/cart" className="btn btn-primary">
+                      Sign in
+                    </Link>
+                    <Link href="/login?mode=signup&next=/cart" className="btn btn-outline">
+                      Create account
+                    </Link>
+                    <button className="btn btn-outline" onClick={checkout} disabled={loading}>
+                      {loading ? 'Loading checkout…' : 'Checkout as guest'}
+                    </button>
+                  </div>
+                </div>
+              )}
               {error && (
                 <div className="alert alert-error" style={{ marginTop: 16 }}>
                   {error}
