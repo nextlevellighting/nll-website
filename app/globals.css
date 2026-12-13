@@ -225,3 +225,43 @@ textarea { min-height: 130px; resize: vertical; }
 .admin-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .pre { white-space: pre-wrap; }
+
+/* ===== Product options ===== */
+.options { margin: 8px 0 22px; }
+.options-label { font-weight: 700; font-size: 0.9rem; margin-bottom: 8px; }
+.option-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.option {
+  font: inherit;
+  padding: 9px 16px;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  background: #fff;
+  cursor: pointer;
+  font-weight: 600;
+}
+.option:hover { border-color: var(--accent); }
+.option { text-align: left; min-width: 120px; min-height: 56px; }
+.option.active { border-color: var(--accent); background: rgba(24, 145, 200, 0.1); color: var(--accent-dark); }
+.option-name { display: block; }
+.option-price { display: block; font-size: 0.9rem; font-weight: 600; color: var(--muted); margin-top: 2px; }
+.options-picked { color: var(--accent-dark); font-weight: 600; }
+
+/* Admin option editor */
+.variants { display: grid; gap: 10px; padding: 16px; border: 1px dashed var(--border); border-radius: var(--radius); }
+.variant-row { display: grid; grid-template-columns: 2fr 1fr auto auto auto; gap: 10px; align-items: center; }
+.variant-check { display: flex !important; flex-direction: row; align-items: center; gap: 6px; font-weight: 500 !important; white-space: nowrap; }
+.variant-check input { width: auto; }
+.variant-photo {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 45px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.8rem !important;
+  font-weight: 500 !important;
+  overflow: hidden;
+}
+@media (max-width: 720px) { .variant-row { grid-template-columns: 1fr 1fr; } }
