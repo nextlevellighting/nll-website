@@ -52,7 +52,7 @@ export async function POST(request) {
   // Accessories for these products (empty if that table isn't set up)
   const { data: accRows } = await supabase
     .from('product_accessories')
-    .select('id, product_id, name, price_cents, active')
+    .select('*')
     .in('product_id', wanted.map((i) => i.product_id));
   const accessoryList = accRows || [];
 
@@ -70,7 +70,8 @@ export async function POST(request) {
     const accs = [];
     for (const id of [...new Set(w.accessory_ids)]) {
       const a = accessoryList.find((x) => x.id === id && x.product_id === p.id && x.active);
-      if (!a) return unavailable;
+      // An option-specific accessory only goes with that option
+      if (!a || (a.variant_id && a.variant_id !== w.variant_id)) return unavailable;
       accs.push(a);
     }
     const accTotal = accs.reduce((sum, a) => sum + Math.max(0, a.price_cents), 0);

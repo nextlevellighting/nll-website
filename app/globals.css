@@ -319,3 +319,12 @@ textarea { min-height: 130px; resize: vertical; }
 .plus-price span { font-weight: 700; color: var(--accent-dark); }
 .plus-price input { border: none; min-width: 0; }
 @media (max-width: 720px) { .acc-admin-row { grid-template-columns: 1fr 1fr; } }
+
+/* Admin: accessories nested under each option */
+.variant-block { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.variant-block:last-of-type { border-bottom: none; }
+.variant-accs {
+  display: grid; gap: 8px; margin-left: 28px; padding: 10px 12px;
+  border-left: 3px solid var(--accent); background: #f7fbfd; border-radius: 0 8px 8px 0;
+}
+.add-acc-btn { justify-self: start; border-style: dashed; color: var(--accent-dark); }
