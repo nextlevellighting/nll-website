@@ -167,6 +167,18 @@ function ProductsAdmin() {
     load();
   }, []);
 
+  // Hide / Show without opening the editor. Hidden products keep everything;
+  // they just disappear from the shop. "Show" puts them back as For sale.
+  async function toggleHidden(p) {
+    const status = p.status === 'hidden' ? 'active' : 'hidden';
+    setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, status } : x)));
+    const { error } = await getSupabase().from('products').update({ status }).eq('id', p.id);
+    if (error) {
+      window.alert('Could not change it: ' + error.message);
+      load();
+    }
+  }
+
   function startEdit(p) {
     setEditing({
       ...p,
@@ -213,6 +225,7 @@ function ProductsAdmin() {
                 {thumb ? <img className="cart-thumb" src={thumb} alt="" /> : <div className="cart-thumb" />}
                 <div>
                   <strong>{p.name}</strong>
+                  {p.status === 'hidden' && <span className="status-pill status-pending" style={{ marginLeft: 8 }}>Hidden</span>}
                   <div className="muted small">
                     {p.status === 'coming_soon' ? 'Coming soon' : priceLabel(p)} · {p.status}
                     {nOpt > 0 ? ` · ${nOpt} options` : ''}
@@ -223,6 +236,13 @@ function ProductsAdmin() {
               <div className="row-actions">
                 <button className="btn btn-small btn-outline" onClick={() => startEdit(p)}>
                   Edit
+                </button>
+                <button
+                  className={p.status === 'hidden' ? 'btn btn-small btn-primary' : 'btn btn-small btn-outline'}
+                  onClick={() => toggleHidden(p)}
+                  title={p.status === 'hidden' ? 'Put it back in the shop' : 'Take it out of the shop'}
+                >
+                  {p.status === 'hidden' ? 'Show' : 'Hide'}
                 </button>
               </div>
             </div>
