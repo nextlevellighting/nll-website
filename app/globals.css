@@ -283,7 +283,7 @@ textarea { min-height: 130px; resize: vertical; }
   border-radius: 10px; border: 2px dashed var(--accent); color: var(--accent-dark); background: #fff; cursor: pointer;
 }
 .acc-toggle.open, .acc-toggle:hover { background: rgba(24, 145, 200, 0.1); }
-.acc-list { margin-top: 10px; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 16px; }
+.acc-list { margin-top: 0; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 16px; }
 .acc-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #eef0f3; cursor: pointer; }
 .acc-row:last-child { border-bottom: none; }
 .acc-row input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }

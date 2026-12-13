@@ -19,7 +19,6 @@ export default function ProductView({ product }) {
 
   const [selectedId, setSelectedId] = useState(variants[0]?.id || null);
   const [chosenAcc, setChosenAcc] = useState([]); // accessory ids
-  const [accOpen, setAccOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
@@ -122,29 +121,19 @@ export default function ProductView({ product }) {
 
         {!comingSoon && accessories.length > 0 && (
           <div className="accessories">
-            <button
-              type="button"
-              className={accOpen ? 'acc-toggle open' : 'acc-toggle'}
-              onClick={() => setAccOpen(!accOpen)}
-              aria-expanded={accOpen}
-            >
-              {accOpen
-                ? '− Hide accessories'
-                : pickedAcc.length > 0
-                  ? `+ Add Accessories (${pickedAcc.length} added)`
-                  : '+ Add Accessories'}
-            </button>
-            {accOpen && (
-              <div className="acc-list">
-                {accessories.map((a) => (
-                  <label key={a.id} className="acc-row">
-                    <input type="checkbox" checked={chosenAcc.includes(a.id)} onChange={() => toggleAcc(a.id)} />
-                    <span className="acc-name">{a.name}</span>
-                    <span className="acc-price">+{formatPrice(a.price_cents)}</span>
-                  </label>
-                ))}
-              </div>
-            )}
+            <div className="options-label">
+              Add-ons{' '}
+              {pickedAcc.length > 0 && <span className="options-picked">({pickedAcc.length} added)</span>}
+            </div>
+            <div className="acc-list">
+              {accessories.map((a) => (
+                <label key={a.id} className="acc-row">
+                  <input type="checkbox" checked={chosenAcc.includes(a.id)} onChange={() => toggleAcc(a.id)} />
+                  <span className="acc-name">{a.name}</span>
+                  <span className="acc-price">+{formatPrice(a.price_cents)}</span>
+                </label>
+              ))}
+            </div>
           </div>
         )}
 

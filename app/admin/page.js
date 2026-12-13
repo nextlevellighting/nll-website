@@ -693,7 +693,7 @@ function ProductForm({ initial, onDone }) {
         <div className="variants accessories-admin">
           <div className="options-label">{variants.length > 0 ? 'Accessories for every option' : 'Accessories (add-ons)'}</div>
           <p className="muted small" style={{ margin: 0 }}>
-            Shown behind a &ldquo;+ Add Accessories&rdquo; button on the product page. Each one adds its price on top of
+            Listed as add-ons right under the options on the product page. Each one adds its price on top of
             {variants.length > 0 ? ' whichever option the customer picked.' : ' the product price.'}
           </p>
           {accessories.map((a, j) => (!a.variantKey ? accessoryRow(a, j) : null))}
