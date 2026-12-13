@@ -5,6 +5,7 @@ import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
 import { formatPrice, priceLabel, productImages, queryProducts } from '@/lib/products';
 
 const EMPTY_PRODUCT = {
+  option_label: '',
   name: '',
   slug: '',
   category: '',
@@ -449,6 +450,7 @@ function ProductForm({ initial, onDone }) {
       price_cents: toCents(p.price),
       image_url: images[0] || '',
       images,
+      option_label: (p.option_label || '').trim(),
       status: p.status,
       sort_order: parseInt(p.sort_order, 10) || 0,
     };
@@ -461,6 +463,8 @@ function ProductForm({ initial, onDone }) {
       setBusy(false);
       if (result.error.code === '23505') {
         setError(`Another product already uses the web address "${row.slug}". Change the Web address box and Save again.`);
+      } else if (/option_label/.test(result.error.message)) {
+        setError('The dropdown text needs a quick database update first: run add-dropdown-label.sql in Supabase, then Save again.');
       } else if (/images/.test(result.error.message)) {
         setError('Photos need a quick database update first: run add-accessories-and-photos.sql in Supabase, then Save again.');
       } else {
@@ -637,6 +641,17 @@ function ProductForm({ initial, onDone }) {
         {/* ---------- Options (each with its own accessories) ---------- */}
         <div className="variants">
           <div className="options-label">Options (versions)</div>
+          <label style={{ maxWidth: 420 }}>
+            What customers choose (dropdown text)
+            <input
+              value={p.option_label || ''}
+              onChange={update('option_label')}
+              placeholder="e.g. Panel Type"
+            />
+            <span className="muted small" style={{ fontWeight: 500 }}>
+              The dropdown shows &ldquo;Select {p.option_label || 'an option'}&rdquo; until they pick one.
+            </span>
+          </label>
           <p className="muted small" style={{ margin: 0 }}>
             Add options if this product comes in different versions, like 4-pod / 8-pod or white / RGB.
             Leave an option&apos;s price blank to use the main price. Use <strong>+ Add accessory</strong> under an

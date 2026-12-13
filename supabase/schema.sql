@@ -12,6 +12,7 @@ create table if not exists public.products (
   short_description text default '',
   description text default '',
   specs text default '',               -- one spec per line
+  option_label text not null default '', -- dropdown text, e.g. "Panel Type"
   price_cents integer not null default 0,
   image_url text default '',
   status text not null default 'active' check (status in ('active', 'coming_soon', 'hidden')),

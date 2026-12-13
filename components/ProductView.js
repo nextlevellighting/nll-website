@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useCart } from './CartProvider';
+import OptionDropdown from './OptionDropdown';
 import {
   activeAccessories,
   activeVariants,
   formatPrice,
+  priceLabel,
   productImages,
   variantPrice,
 } from '@/lib/products';
@@ -17,15 +19,19 @@ export default function ProductView({ product }) {
   const allAccessories = activeAccessories(product);
   const photos = productImages(product);
 
-  const [selectedId, setSelectedId] = useState(variants[0]?.id || null);
+  // Products with options start with nothing picked ("Select Panel Type")
+  const [selectedId, setSelectedId] = useState(null);
   const [chosenAcc, setChosenAcc] = useState([]); // accessory ids
   const [photoIndex, setPhotoIndex] = useState(0);
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
 
   const variant = variants.find((v) => v.id === selectedId) || null;
-  // Accessories offered with every option, plus the ones tied to the chosen option
-  const accessories = allAccessories.filter((a) => !a.variant_id || (variant && a.variant_id === variant.id));
+  const hasOptions = variants.length > 0;
+  const needsPick = hasOptions && !variant;
+  // Accessories offered with every option, plus the ones tied to a given option
+  const accessoriesFor = (v) => allAccessories.filter((a) => !a.variant_id || (v && a.variant_id === v.id));
+  const accessories = hasOptions ? accessoriesFor(variant) : allAccessories;
   const comingSoon = product.status === 'coming_soon';
   const basePrice = variantPrice(product, variant);
   const pickedAcc = accessories.filter((a) => chosenAcc.includes(a.id));
@@ -71,8 +77,10 @@ export default function ProductView({ product }) {
       <div>
         <span className="category">{product.category}</span>
         <h1>{product.name}</h1>
-        <div className="detail-price">{comingSoon ? 'Coming soon' : formatPrice(unitPrice)}</div>
-        {!comingSoon && pickedAcc.length > 0 && (
+        <div className="detail-price">
+          {comingSoon ? 'Coming soon' : needsPick ? priceLabel(product) : formatPrice(unitPrice)}
+        </div>
+        {!comingSoon && !hasOptions && pickedAcc.length > 0 && (
           <div className="price-breakdown">
             {variant ? variant.name : product.name} {formatPrice(basePrice)} + {pickedAcc.length}{' '}
             {pickedAcc.length === 1 ? 'accessory' : 'accessories'} {formatPrice(accTotal)}
@@ -87,39 +95,27 @@ export default function ProductView({ product }) {
           </ul>
         )}
 
-        {variants.length > 0 && (
+        {hasOptions && !comingSoon && (
           <div className="options">
-            <div className="options-label">
-              Option: <span className="options-picked">{variant ? variant.name : ''}</span>
-            </div>
-            <div className="option-list">
-              {variants.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  className={v.id === selectedId ? 'option active' : 'option'}
-                  onClick={() => {
-                    setSelectedId(v.id);
-                    setPhotoIndex(0);
-                    setAdded(false);
-                    // Keep only accessories that also go with the new option
-                    setChosenAcc((prev) =>
-                      prev.filter((id) => {
-                        const a = allAccessories.find((x) => x.id === id);
-                        return a && (!a.variant_id || a.variant_id === v.id);
-                      })
-                    );
-                  }}
-                >
-                  <span className="option-name">{v.name}</span>
-                  {!comingSoon && <span className="option-price">{formatPrice(variantPrice(product, v))}</span>}
-                </button>
-              ))}
-            </div>
+            <div className="options-label">{product.option_label || 'Option'}</div>
+            <OptionDropdown
+              product={product}
+              variants={variants}
+              accessoriesFor={accessoriesFor}
+              placeholder={product.option_label ? `Select ${product.option_label}` : 'Select an option'}
+              value={{ variantId: selectedId, accessoryId: chosenAcc[0] || null }}
+              onChange={({ variantId, accessoryId }) => {
+                setSelectedId(variantId);
+                setChosenAcc(accessoryId ? [accessoryId] : []);
+                setPhotoIndex(0);
+                setAdded(false);
+              }}
+            />
           </div>
         )}
 
-        {!comingSoon && accessories.length > 0 && (
+        {/* Products without options can still offer add-ons as checkboxes */}
+        {!hasOptions && !comingSoon && accessories.length > 0 && (
           <div className="accessories">
             <div className="options-label">
               Add-ons{' '}
@@ -155,12 +151,17 @@ export default function ProductView({ product }) {
             </label>
             <button
               className="btn btn-primary"
+              disabled={needsPick}
               onClick={() => {
                 addItem(product, qty, variant, pickedAcc);
                 setAdded(true);
               }}
             >
-              Add to cart — {formatPrice(unitPrice * qty)}
+              {needsPick
+                ? product.option_label
+                  ? `Select ${product.option_label.toLowerCase()}`
+                  : 'Select an option'
+                : `Add to cart — ${formatPrice(unitPrice * qty)}`}
             </button>
             {added && (
               <Link href="/cart" className="btn btn-outline">
