@@ -169,8 +169,11 @@ function ProductsAdmin() {
       ...p,
       price: (p.price_cents / 100).toFixed(2),
       images: productImages(p),
-      variants: (p.product_variants || []).slice().sort(bySort).map((v) => ({ ...v, price: money(v.price_cents) })),
-      accessories: (p.product_accessories || []).slice().sort(bySort).map((a) => ({ ...a, price: money(a.price_cents) })),
+      variants: (p.product_variants || []).slice().sort(bySort).map((v) => ({ ...v, key: v.id, price: money(v.price_cents) })),
+      accessories: (p.product_accessories || [])
+        .slice()
+        .sort(bySort)
+        .map((a) => ({ ...a, variantKey: a.variant_id || null, price: money(a.price_cents) })),
     });
   }
 
@@ -342,29 +345,89 @@ function ProductForm({ initial, onDone }) {
   const vOps = listOps(setVariants, setRemovedVariantIds);
   const aOps = listOps(setAccessories, setRemovedAccIds);
 
+  function addVariant() {
+    const key = `new-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setVariants((prev) => [...prev, { key, name: '', price: '', image_url: '', active: true }]);
+  }
+
+  // Removing an option also removes the accessories tied to it
+  function removeVariant(index) {
+    const v = variants[index];
+    setAccessories((prev) => {
+      const gone = prev.filter((a) => a.variantKey === v.key && a.id).map((a) => a.id);
+      if (gone.length) setRemovedAccIds((r) => [...r, ...gone]);
+      return prev.filter((a) => a.variantKey !== v.key);
+    });
+    vOps.remove(index);
+  }
+
+  function addAccessory(variantKey) {
+    setAccessories((prev) => [...prev, { name: '', price: '', active: true, variantKey }]);
+  }
+
+  // One accessory row; j is its position in the full accessories list
+  function accessoryRow(a, j) {
+    const group = accessories.filter((x) => x.variantKey === a.variantKey);
+    const pos = group.indexOf(a);
+    const moveWithinGroup = (dir) => {
+      const other = group[pos + dir];
+      if (!other) return;
+      const k = accessories.indexOf(other);
+      setAccessories((prev) => {
+        const next = prev.slice();
+        [next[j], next[k]] = [next[k], next[j]];
+        return next;
+      });
+    };
+    return (
+      <div key={a.id || `acc-${j}`} className="acc-admin-row">
+        <input placeholder="Accessory name, e.g. Wiring harness" value={a.name} onChange={(e) => aOps.update(j, 'name', e.target.value)} />
+        <div className="plus-price">
+          <span>+$</span>
+          <input type="number" step="0.01" min="0" placeholder="0.00" value={a.price} onChange={(e) => aOps.update(j, 'price', e.target.value)} />
+        </div>
+        <label className="variant-check">
+          <input type="checkbox" checked={a.active !== false} onChange={(e) => aOps.update(j, 'active', e.target.checked)} />
+          For sale
+        </label>
+        <div className="row-actions">
+          <button type="button" className="btn btn-small btn-outline" disabled={pos === 0} onClick={() => moveWithinGroup(-1)} aria-label="Move up">↑</button>
+          <button type="button" className="btn btn-small btn-outline" disabled={pos === group.length - 1} onClick={() => moveWithinGroup(1)} aria-label="Move down">↓</button>
+          <button type="button" className="btn btn-small btn-danger" onClick={() => aOps.remove(j)}>Remove</button>
+        </div>
+      </div>
+    );
+  }
+
   // Saves a list of rows (options or accessories). New rows get their id
   // stored right away, so pressing Save again never makes duplicates.
+  // Returns { err, ids } where ids[i] is the saved id of list[i] (or null if skipped)
   async function saveRows(table, list, setList, removedIds, setRemoved, toRow, label) {
     const supabase = getSupabase();
+    const ids = list.map(() => null);
     if (removedIds.length > 0) {
       const { error: delErr } = await supabase.from(table).delete().in('id', removedIds);
-      if (delErr) return `Removing ${label}s failed: ${delErr.message}`;
+      if (delErr) return { err: `Removing ${label}s failed: ${delErr.message}`, ids };
       setRemoved([]);
     }
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
       if (!(item.name || '').trim()) continue;
       const row = toRow(item, i);
+      if (row === null) continue;
+      if (row instanceof Error) return { err: row.message, ids };
       if (item.id) {
         const { error: upErr } = await supabase.from(table).update(row).eq('id', item.id);
-        if (upErr) return `Saving ${label} "${item.name}" failed: ${upErr.message}`;
+        if (upErr) return { err: `Saving ${label} "${item.name}" failed: ${upErr.message}`, ids };
+        ids[i] = item.id;
       } else {
         const { data, error: insErr } = await supabase.from(table).insert(row).select('id').single();
-        if (insErr) return `Saving ${label} "${item.name}" failed: ${insErr.message}`;
+        if (insErr) return { err: `Saving ${label} "${item.name}" failed: ${insErr.message}`, ids };
+        ids[i] = data.id;
         setList((prev) => prev.map((x) => (x === item ? { ...x, id: data.id } : x)));
       }
     }
-    return null;
+    return { err: null, ids };
   }
 
   async function save(e) {
@@ -411,7 +474,7 @@ function ProductForm({ initial, onDone }) {
       setP((prev) => ({ ...prev, id: productId }));
     }
 
-    const variantErr = await saveRows(
+    const { err: variantErr, ids: variantIds } = await saveRows(
       'product_variants',
       variants,
       setVariants,
@@ -432,20 +495,32 @@ function ProductForm({ initial, onDone }) {
       setError(variantErr + ' (The product itself was saved.)');
       return;
     }
+    // Map each option (by its key) to its saved id, so accessories can point to it
+    const keyToId = {};
+    variants.forEach((v, i) => {
+      keyToId[v.key] = variantIds[i] || v.id || null;
+    });
 
-    const accErr = await saveRows(
+    const { err: accErr } = await saveRows(
       'product_accessories',
       accessories,
       setAccessories,
       removedAccIds,
       setRemovedAccIds,
-      (a, i) => ({
-        product_id: productId,
-        name: a.name.trim(),
-        price_cents: toCents(a.price),
-        active: a.active !== false,
-        sort_order: i + 1,
-      }),
+      (a, i) => {
+        const variantId = a.variantKey ? keyToId[a.variantKey] : null;
+        if (a.variantKey && !variantId) {
+          return new Error(`Accessory "${a.name}" belongs to an option with no name. Name that option, then Save.`);
+        }
+        return {
+          product_id: productId,
+          variant_id: variantId,
+          name: a.name.trim(),
+          price_cents: toCents(a.price),
+          active: a.active !== false,
+          sort_order: i + 1,
+        };
+      },
       'accessory'
     );
     setBusy(false);
@@ -559,85 +634,75 @@ function ProductForm({ initial, onDone }) {
           )}
         </div>
 
-        {/* ---------- Options ---------- */}
+        {/* ---------- Options (each with its own accessories) ---------- */}
         <div className="variants">
           <div className="options-label">Options (versions)</div>
           <p className="muted small" style={{ margin: 0 }}>
             Add options if this product comes in different versions, like 4-pod / 8-pod or white / RGB.
-            Customers pick one before adding to cart. Leave an option&apos;s price blank to use the main
-            price. Leave this list empty if there&apos;s only one version.
+            Leave an option&apos;s price blank to use the main price. Use <strong>+ Add accessory</strong> under an
+            option for add-ons that only go with that option.
           </p>
           {variants.map((v, i) => (
-            <div key={v.id || `new-${i}`} className="variant-row">
-              <input placeholder="Option name, e.g. 8-pod kit" value={v.name} onChange={(e) => vOps.update(i, 'name', e.target.value)} />
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder={p.price ? `${p.price} (main)` : 'Price (optional)'}
-                value={v.price}
-                onChange={(e) => vOps.update(i, 'price', e.target.value)}
-              />
-              <label className="variant-check">
-                <input type="checkbox" checked={v.active !== false} onChange={(e) => vOps.update(i, 'active', e.target.checked)} />
-                For sale
-              </label>
-              <PhotoDrop
-                compact
-                multiple={false}
-                onFiles={async (files) => {
-                  const [url] = await uploadFiles(files);
-                  if (url) vOps.update(i, 'image_url', url);
-                }}
-              >
-                {v.image_url ? <img src={v.image_url} alt="" /> : <span>Drop photo</span>}
-              </PhotoDrop>
-              <div className="row-actions">
-                <button type="button" className="btn btn-small btn-outline" disabled={i === 0} onClick={() => vOps.move(i, -1)} aria-label="Move up">↑</button>
-                <button type="button" className="btn btn-small btn-outline" disabled={i === variants.length - 1} onClick={() => vOps.move(i, 1)} aria-label="Move down">↓</button>
-                <button type="button" className="btn btn-small btn-danger" onClick={() => vOps.remove(i)}>Remove</button>
+            <div key={v.key} className="variant-block">
+              <div className="variant-row">
+                <input placeholder="Option name, e.g. 8-pod kit" value={v.name} onChange={(e) => vOps.update(i, 'name', e.target.value)} />
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder={p.price ? `${p.price} (main)` : 'Price (optional)'}
+                  value={v.price}
+                  onChange={(e) => vOps.update(i, 'price', e.target.value)}
+                />
+                <label className="variant-check">
+                  <input type="checkbox" checked={v.active !== false} onChange={(e) => vOps.update(i, 'active', e.target.checked)} />
+                  For sale
+                </label>
+                <PhotoDrop
+                  compact
+                  multiple={false}
+                  onFiles={async (files) => {
+                    const [url] = await uploadFiles(files);
+                    if (url) vOps.update(i, 'image_url', url);
+                  }}
+                >
+                  {v.image_url ? <img src={v.image_url} alt="" /> : <span>Drop photo</span>}
+                </PhotoDrop>
+                <div className="row-actions">
+                  <button type="button" className="btn btn-small btn-outline" disabled={i === 0} onClick={() => vOps.move(i, -1)} aria-label="Move up">↑</button>
+                  <button type="button" className="btn btn-small btn-outline" disabled={i === variants.length - 1} onClick={() => vOps.move(i, 1)} aria-label="Move down">↓</button>
+                  <button type="button" className="btn btn-small btn-danger" onClick={() => removeVariant(i)}>Remove</button>
+                </div>
+              </div>
+              <div className="variant-accs">
+                {accessories.map((a, j) => (a.variantKey === v.key ? accessoryRow(a, j) : null))}
+                <button type="button" className="btn btn-small btn-outline add-acc-btn" onClick={() => addAccessory(v.key)}>
+                  + Add accessory{v.name ? ` to ${v.name}` : ''}
+                </button>
               </div>
             </div>
           ))}
           <div>
-            <button type="button" className="btn btn-small btn-outline" onClick={() => setVariants((prev) => [...prev, { name: '', price: '', image_url: '', active: true }])}>
+            <button type="button" className="btn btn-small btn-outline" onClick={addVariant}>
               + Add option
             </button>
           </div>
         </div>
 
-        {/* ---------- Accessories ---------- */}
+        {/* ---------- Accessories for every option ---------- */}
         <div className="variants accessories-admin">
-          <div className="options-label">Accessories (add-ons)</div>
+          <div className="options-label">{variants.length > 0 ? 'Accessories for every option' : 'Accessories (add-ons)'}</div>
           <p className="muted small" style={{ margin: 0 }}>
             Shown behind a &ldquo;+ Add Accessories&rdquo; button on the product page. Each one adds its price on top of
-            whichever option the customer picked.
+            {variants.length > 0 ? ' whichever option the customer picked.' : ' the product price.'}
           </p>
-          {accessories.map((a, i) => (
-            <div key={a.id || `new-${i}`} className="acc-admin-row">
-              <input placeholder="Accessory name, e.g. Wiring harness" value={a.name} onChange={(e) => aOps.update(i, 'name', e.target.value)} />
-              <div className="plus-price">
-                <span>+$</span>
-                <input type="number" step="0.01" min="0" placeholder="0.00" value={a.price} onChange={(e) => aOps.update(i, 'price', e.target.value)} />
-              </div>
-              <label className="variant-check">
-                <input type="checkbox" checked={a.active !== false} onChange={(e) => aOps.update(i, 'active', e.target.checked)} />
-                For sale
-              </label>
-              <div className="row-actions">
-                <button type="button" className="btn btn-small btn-outline" disabled={i === 0} onClick={() => aOps.move(i, -1)} aria-label="Move up">↑</button>
-                <button type="button" className="btn btn-small btn-outline" disabled={i === accessories.length - 1} onClick={() => aOps.move(i, 1)} aria-label="Move down">↓</button>
-                <button type="button" className="btn btn-small btn-danger" onClick={() => aOps.remove(i)}>Remove</button>
-              </div>
-            </div>
-          ))}
+          {accessories.map((a, j) => (!a.variantKey ? accessoryRow(a, j) : null))}
           <div>
-            <button type="button" className="btn btn-small btn-outline" onClick={() => setAccessories((prev) => [...prev, { name: '', price: '', active: true }])}>
+            <button type="button" className="btn btn-small btn-outline" onClick={() => addAccessory(null)}>
               + Add accessory
             </button>
           </div>
         </div>
-
         {error && <div className="alert alert-error">{error}</div>}
         {msg && !error && <div className="alert alert-success">{msg}</div>}
         <div className="row-actions">

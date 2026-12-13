@@ -154,6 +154,10 @@ create table if not exists public.product_accessories (
   created_at timestamptz not null default now()
 );
 
+-- Which option an accessory belongs to (empty = offered with every option)
+alter table public.product_accessories
+  add column if not exists variant_id uuid references public.product_variants(id) on delete cascade;
+
 create index if not exists product_accessories_product_id_idx on public.product_accessories(product_id);
 
 alter table public.product_accessories enable row level security;

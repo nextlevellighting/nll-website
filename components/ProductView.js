@@ -14,7 +14,7 @@ import {
 export default function ProductView({ product }) {
   const { addItem } = useCart();
   const variants = activeVariants(product);
-  const accessories = activeAccessories(product);
+  const allAccessories = activeAccessories(product);
   const photos = productImages(product);
 
   const [selectedId, setSelectedId] = useState(variants[0]?.id || null);
@@ -25,6 +25,8 @@ export default function ProductView({ product }) {
   const [added, setAdded] = useState(false);
 
   const variant = variants.find((v) => v.id === selectedId) || null;
+  // Accessories offered with every option, plus the ones tied to the chosen option
+  const accessories = allAccessories.filter((a) => !a.variant_id || (variant && a.variant_id === variant.id));
   const comingSoon = product.status === 'coming_soon';
   const basePrice = variantPrice(product, variant);
   const pickedAcc = accessories.filter((a) => chosenAcc.includes(a.id));
@@ -101,6 +103,13 @@ export default function ProductView({ product }) {
                     setSelectedId(v.id);
                     setPhotoIndex(0);
                     setAdded(false);
+                    // Keep only accessories that also go with the new option
+                    setChosenAcc((prev) =>
+                      prev.filter((id) => {
+                        const a = allAccessories.find((x) => x.id === id);
+                        return a && (!a.variant_id || a.variant_id === v.id);
+                      })
+                    );
                   }}
                 >
                   <span className="option-name">{v.name}</span>
