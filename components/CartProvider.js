@@ -24,9 +24,15 @@ export function CartProvider({ children }) {
     } catch {}
   }, [items, loaded]);
 
-  // variant is optional — pass the chosen option for products that have them
-  function addItem(product, qty = 1, variant = null) {
-    const key = variant ? variant.id : product.id;
+  // variant and accessories are optional — pass what the customer picked
+  function addItem(product, qty = 1, variant = null, accessories = []) {
+    const accIds = accessories.map((a) => a.id).sort();
+    const key = [variant ? variant.id : product.id, ...accIds].join('+');
+    const base = variant && variant.price_cents > 0 ? variant.price_cents : product.price_cents;
+    const accTotal = accessories.reduce((sum, a) => sum + a.price_cents, 0);
+    let name = variant ? `${product.name} — ${variant.name}` : product.name;
+    if (accessories.length) name += ` (+ ${accessories.map((a) => a.name).join(', ')})`;
+    const photo = (variant && variant.image_url) || (product.images && product.images[0]) || product.image_url;
     setItems((prev) => {
       const existing = prev.find((i) => i.id === key);
       if (existing) {
@@ -38,10 +44,11 @@ export function CartProvider({ children }) {
           id: key,
           product_id: product.id,
           variant_id: variant ? variant.id : null,
+          accessory_ids: accIds,
           slug: product.slug,
-          name: variant ? `${product.name} — ${variant.name}` : product.name,
-          price_cents: variant && variant.price_cents > 0 ? variant.price_cents : product.price_cents,
-          image_url: (variant && variant.image_url) || product.image_url,
+          name,
+          price_cents: base + accTotal,
+          image_url: photo,
           qty,
         },
       ];

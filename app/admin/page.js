@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase';
-import { formatPrice, priceLabel } from '@/lib/products';
+import { formatPrice, priceLabel, productImages, queryProducts } from '@/lib/products';
 
 const EMPTY_PRODUCT = {
   name: '',
@@ -148,19 +148,31 @@ function Dashboard({ email }) {
 
 /* ================= PRODUCTS ================= */
 
+const money = (cents) => (cents > 0 ? (cents / 100).toFixed(2) : '');
+const toCents = (text) => Math.round(parseFloat(text || '0') * 100) || 0;
+const bySort = (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0);
+
 function ProductsAdmin() {
   const [products, setProducts] = useState([]);
   const [editing, setEditing] = useState(null);
 
   async function load() {
-    const supabase = getSupabase();
-    let res = await supabase.from('products').select('*, product_variants(*)').order('sort_order');
-    if (res.error) res = await supabase.from('products').select('*').order('sort_order');
-    setProducts(res.data || []);
+    const { data } = await queryProducts((q) => q.order('sort_order'));
+    setProducts(data || []);
   }
   useEffect(() => {
     load();
   }, []);
+
+  function startEdit(p) {
+    setEditing({
+      ...p,
+      price: (p.price_cents / 100).toFixed(2),
+      images: productImages(p),
+      variants: (p.product_variants || []).slice().sort(bySort).map((v) => ({ ...v, price: money(v.price_cents) })),
+      accessories: (p.product_accessories || []).slice().sort(bySort).map((a) => ({ ...a, price: money(a.price_cents) })),
+    });
+  }
 
   if (editing) {
     return (
@@ -177,99 +189,132 @@ function ProductsAdmin() {
   return (
     <>
       <p>
-        <button className="btn btn-primary" onClick={() => setEditing({ ...EMPTY_PRODUCT, sort_order: products.length + 1 })}>
+        <button
+          className="btn btn-primary"
+          onClick={() => setEditing({ ...EMPTY_PRODUCT, images: [], variants: [], accessories: [], sort_order: products.length + 1 })}
+        >
           + Add product
         </button>
       </p>
       <div className="admin-list">
-        {products.map((p) => (
-          <div key={p.id} className={p.status === 'hidden' ? 'admin-item faded' : 'admin-item'}>
-            <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-              {p.image_url ? <img className="cart-thumb" src={p.image_url} alt="" /> : <div className="cart-thumb" />}
-              <div>
-                <strong>{p.name}</strong>
-                <div className="muted small">
-                  {p.status === 'coming_soon' ? 'Coming soon' : priceLabel(p)} · {p.status}
-                  {(p.product_variants || []).length > 0 ? ` · ${p.product_variants.length} options` : ''}
+        {products.map((p) => {
+          const thumb = productImages(p)[0];
+          const nOpt = (p.product_variants || []).length;
+          const nAcc = (p.product_accessories || []).length;
+          return (
+            <div key={p.id} className={p.status === 'hidden' ? 'admin-item faded' : 'admin-item'}>
+              <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
+                {thumb ? <img className="cart-thumb" src={thumb} alt="" /> : <div className="cart-thumb" />}
+                <div>
+                  <strong>{p.name}</strong>
+                  <div className="muted small">
+                    {p.status === 'coming_soon' ? 'Coming soon' : priceLabel(p)} · {p.status}
+                    {nOpt > 0 ? ` · ${nOpt} options` : ''}
+                    {nAcc > 0 ? ` · ${nAcc} accessories` : ''}
+                  </div>
                 </div>
               </div>
+              <div className="row-actions">
+                <button className="btn btn-small btn-outline" onClick={() => startEdit(p)}>
+                  Edit
+                </button>
+              </div>
             </div>
-            <div className="row-actions">
-              <button
-                className="btn btn-small btn-outline"
-                onClick={() =>
-                  setEditing({
-                    ...p,
-                    price: (p.price_cents / 100).toFixed(2),
-                    variants: (p.product_variants || [])
-                      .slice()
-                      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-                      .map((v) => ({ ...v, price: v.price_cents > 0 ? (v.price_cents / 100).toFixed(2) : '' })),
-                  })
-                }
-              >
-                Edit
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </>
   );
 }
 
+// A box you can drag photos onto, or click to choose them
+function PhotoDrop({ onFiles, multiple = true, compact = false, children }) {
+  const [over, setOver] = useState(false);
+  function take(list) {
+    const files = Array.from(list || []).filter((f) => f.type && f.type.startsWith('image/'));
+    if (files.length) onFiles(multiple ? files : files.slice(0, 1));
+  }
+  return (
+    <label
+      className={`photo-drop${compact ? ' compact' : ''}${over ? ' over' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        take(e.dataTransfer?.files);
+      }}
+    >
+      {children}
+      <input
+        type="file"
+        accept="image/*"
+        multiple={multiple}
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          take(e.target.files);
+          e.target.value = '';
+        }}
+      />
+    </label>
+  );
+}
+
 function ProductForm({ initial, onDone }) {
   const [p, setP] = useState(initial);
+  const [images, setImages] = useState(initial.images || []);
   const [variants, setVariants] = useState(initial.variants || []);
+  const [accessories, setAccessories] = useState(initial.accessories || []);
   const [removedVariantIds, setRemovedVariantIds] = useState([]);
+  const [removedAccIds, setRemovedAccIds] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(0);
   const [msg, setMsg] = useState('');
-  const isNew = !initial.id;
+  const [error, setError] = useState('');
+  const isNew = !p.id;
 
   function update(field) {
     return (e) => {
       const value = e.target.value;
       setP((prev) => {
         const next = { ...prev, [field]: value };
-        if (field === 'name' && isNew) next.slug = slugify(value);
+        if (field === 'name' && !prev.id) next.slug = slugify(value);
         return next;
       });
     };
   }
 
-  // Uploads a photo and passes its web address to onUrl
-  async function upload(file, onUrl) {
-    if (!file) return;
-    setBusy(true);
-    setMsg('Uploading photo…');
-    const ext = file.name.split('.').pop();
-    const path = `${Date.now()}-${slugify(p.name || 'product')}.${ext}`;
+  // Uploads photos to storage and returns their web addresses
+  async function uploadFiles(files) {
     const supabase = getSupabase();
-    const { error } = await supabase.storage.from('product-images').upload(path, file);
-    if (error) {
-      setMsg('Upload failed: ' + error.message);
-    } else {
-      const { data } = supabase.storage.from('product-images').getPublicUrl(path);
-      onUrl(data.publicUrl);
-      setMsg('Photo uploaded. Click Save to keep it.');
+    const urls = [];
+    setUploading((n) => n + files.length);
+    setError('');
+    for (const file of files) {
+      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+      const path = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${slugify(p.name || 'product')}.${ext}`;
+      const { error: upErr } = await supabase.storage.from('product-images').upload(path, file);
+      if (upErr) {
+        setError('Photo upload failed: ' + upErr.message);
+      } else {
+        urls.push(supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl);
+      }
+      setUploading((n) => n - 1);
     }
-    setBusy(false);
+    if (urls.length) setMsg('Photos uploaded. Click Save to keep them.');
+    return urls;
   }
 
-  function uploadPhoto(e) {
-    upload(e.target.files?.[0], (url) => setP((prev) => ({ ...prev, image_url: url })));
+  async function addPhotos(files) {
+    const urls = await uploadFiles(files);
+    setImages((prev) => [...prev, ...urls]);
   }
 
-  function updateVariant(index, field, value) {
-    setVariants((prev) => prev.map((v, i) => (i === index ? { ...v, [field]: value } : v)));
-  }
-
-  function addVariant() {
-    setVariants((prev) => [...prev, { name: '', price: '', image_url: '', active: true }]);
-  }
-
-  function moveVariant(index, dir) {
-    setVariants((prev) => {
+  function moveImage(index, dir) {
+    setImages((prev) => {
       const next = prev.slice();
       const [item] = next.splice(index, 1);
       next.splice(index + dir, 0, item);
@@ -277,16 +322,60 @@ function ProductForm({ initial, onDone }) {
     });
   }
 
-  function removeVariant(index) {
-    const v = variants[index];
-    if (v.id) setRemovedVariantIds((prev) => [...prev, v.id]);
-    setVariants((prev) => prev.filter((_, i) => i !== index));
+  // Generic helpers for the option and accessory lists
+  const listOps = (setList, setRemoved) => ({
+    update: (index, field, value) => setList((prev) => prev.map((x, i) => (i === index ? { ...x, [field]: value } : x))),
+    move: (index, dir) =>
+      setList((prev) => {
+        const next = prev.slice();
+        const [item] = next.splice(index, 1);
+        next.splice(index + dir, 0, item);
+        return next;
+      }),
+    remove: (index) =>
+      setList((prev) => {
+        const item = prev[index];
+        if (item?.id) setRemoved((r) => [...r, item.id]);
+        return prev.filter((_, i) => i !== index);
+      }),
+  });
+  const vOps = listOps(setVariants, setRemovedVariantIds);
+  const aOps = listOps(setAccessories, setRemovedAccIds);
+
+  // Saves a list of rows (options or accessories). New rows get their id
+  // stored right away, so pressing Save again never makes duplicates.
+  async function saveRows(table, list, setList, removedIds, setRemoved, toRow, label) {
+    const supabase = getSupabase();
+    if (removedIds.length > 0) {
+      const { error: delErr } = await supabase.from(table).delete().in('id', removedIds);
+      if (delErr) return `Removing ${label}s failed: ${delErr.message}`;
+      setRemoved([]);
+    }
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!(item.name || '').trim()) continue;
+      const row = toRow(item, i);
+      if (item.id) {
+        const { error: upErr } = await supabase.from(table).update(row).eq('id', item.id);
+        if (upErr) return `Saving ${label} "${item.name}" failed: ${upErr.message}`;
+      } else {
+        const { data, error: insErr } = await supabase.from(table).insert(row).select('id').single();
+        if (insErr) return `Saving ${label} "${item.name}" failed: ${insErr.message}`;
+        setList((prev) => prev.map((x) => (x === item ? { ...x, id: data.id } : x)));
+      }
+    }
+    return null;
   }
 
   async function save(e) {
     e.preventDefault();
+    if (uploading > 0) {
+      setError('Wait for photos to finish uploading, then Save.');
+      return;
+    }
     setBusy(true);
     setMsg('');
+    setError('');
     const row = {
       name: p.name,
       slug: p.slug || slugify(p.name),
@@ -294,70 +383,86 @@ function ProductForm({ initial, onDone }) {
       short_description: p.short_description,
       description: p.description,
       specs: p.specs,
-      price_cents: Math.round(parseFloat(p.price || '0') * 100) || 0,
-      image_url: p.image_url,
+      price_cents: toCents(p.price),
+      image_url: images[0] || '',
+      images,
       status: p.status,
       sort_order: parseInt(p.sort_order, 10) || 0,
     };
     const supabase = getSupabase();
     let productId = p.id;
-    if (isNew) {
-      const { data, error } = await supabase.from('products').insert(row).select('id').single();
-      if (error) {
-        setBusy(false);
-        setMsg('Save failed: ' + error.message);
-        return;
+    const result = productId
+      ? await supabase.from('products').update(row).eq('id', productId)
+      : await supabase.from('products').insert(row).select('id').single();
+    if (result.error) {
+      setBusy(false);
+      if (result.error.code === '23505') {
+        setError(`Another product already uses the web address "${row.slug}". Change the Web address box and Save again.`);
+      } else if (/images/.test(result.error.message)) {
+        setError('Photos need a quick database update first: run add-accessories-and-photos.sql in Supabase, then Save again.');
+      } else {
+        setError('Save failed: ' + result.error.message);
       }
-      productId = data.id;
-    } else {
-      const { error } = await supabase.from('products').update(row).eq('id', p.id);
-      if (error) {
-        setBusy(false);
-        setMsg('Save failed: ' + error.message);
-        return;
-      }
+      return;
+    }
+    if (!productId) {
+      productId = result.data.id;
+      // From here on this form edits the product that now exists
+      setP((prev) => ({ ...prev, id: productId }));
     }
 
-    // Save options
-    if (removedVariantIds.length > 0) {
-      const { error } = await supabase.from('product_variants').delete().in('id', removedVariantIds);
-      if (error) {
-        setBusy(false);
-        setMsg('Removing options failed: ' + error.message);
-        return;
-      }
-    }
-    for (let i = 0; i < variants.length; i++) {
-      const v = variants[i];
-      if (!v.name.trim()) continue;
-      const vrow = {
+    const variantErr = await saveRows(
+      'product_variants',
+      variants,
+      setVariants,
+      removedVariantIds,
+      setRemovedVariantIds,
+      (v, i) => ({
         product_id: productId,
         name: v.name.trim(),
-        price_cents: Math.round(parseFloat(v.price || '0') * 100) || 0,
+        price_cents: toCents(v.price),
         image_url: v.image_url || '',
         active: v.active !== false,
         sort_order: i + 1,
-      };
-      const { error } = v.id
-        ? await supabase.from('product_variants').update(vrow).eq('id', v.id)
-        : await supabase.from('product_variants').insert(vrow);
-      if (error) {
-        setBusy(false);
-        setMsg('Saving option "' + v.name + '" failed: ' + error.message);
-        return;
-      }
+      }),
+      'option'
+    );
+    if (variantErr) {
+      setBusy(false);
+      setError(variantErr + ' (The product itself was saved.)');
+      return;
     }
+
+    const accErr = await saveRows(
+      'product_accessories',
+      accessories,
+      setAccessories,
+      removedAccIds,
+      setRemovedAccIds,
+      (a, i) => ({
+        product_id: productId,
+        name: a.name.trim(),
+        price_cents: toCents(a.price),
+        active: a.active !== false,
+        sort_order: i + 1,
+      }),
+      'accessory'
+    );
     setBusy(false);
+    if (accErr) {
+      setError(accErr + ' (The product and options were saved.)');
+      return;
+    }
     onDone();
   }
 
   async function remove() {
     if (!window.confirm(`Delete "${p.name}" for good? (Tip: set it to Hidden instead to keep it.)`)) return;
     setBusy(true);
-    const { error } = await getSupabase().from('products').delete().eq('id', p.id);
+    const { error: delErr } = await getSupabase().from('products').delete().eq('id', p.id);
     setBusy(false);
-    if (error) {
-      setMsg('Delete failed: ' + error.message);
+    if (delErr) {
+      setError('Delete failed: ' + delErr.message);
       return;
     }
     onDone();
@@ -365,8 +470,8 @@ function ProductForm({ initial, onDone }) {
 
   return (
     <div className="admin-panel">
-      <h2>{isNew ? 'New product' : `Edit: ${initial.name}`}</h2>
-      <form className="form" onSubmit={save} style={{ maxWidth: 760 }}>
+      <h2>{isNew ? 'New product' : `Edit: ${p.name || initial.name}`}</h2>
+      <form className="form" onSubmit={save} style={{ maxWidth: 820 }}>
         <div className="form-row">
           <label>
             Name *
@@ -418,11 +523,43 @@ function ProductForm({ initial, onDone }) {
           Specs (one per line)
           <textarea value={p.specs} onChange={update('specs')} />
         </label>
-        <label>
-          Photo
-          {p.image_url && <img src={p.image_url} alt="" style={{ maxWidth: 240, borderRadius: 8 }} />}
-          <input type="file" accept="image/*" onChange={uploadPhoto} />
-        </label>
+
+        {/* ---------- Photos ---------- */}
+        <div className="admin-section">
+          <div className="options-label">Photos</div>
+          <PhotoDrop onFiles={addPhotos}>
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 16V4" />
+              <path d="M7 9l5-5 5 5" />
+              <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+            </svg>
+            <strong>{uploading > 0 ? `Uploading ${uploading}…` : 'Drag photos here'}</strong>
+            <span className="muted small">or click to choose files · the first photo is the main photo</span>
+          </PhotoDrop>
+          {images.length > 0 && (
+            <div className="photo-grid">
+              {images.map((src, i) => (
+                <div key={src} className="photo-tile">
+                  <img src={src} alt="" />
+                  {i === 0 && <span className="main-badge">Main photo</span>}
+                  <button type="button" className="tile-x" aria-label="Remove photo" onClick={() => setImages((prev) => prev.filter((_, j) => j !== i))}>
+                    ×
+                  </button>
+                  <div className="tile-move">
+                    <button type="button" aria-label="Move left" disabled={i === 0} onClick={() => moveImage(i, -1)}>
+                      ←
+                    </button>
+                    <button type="button" aria-label="Move right" disabled={i === images.length - 1} onClick={() => moveImage(i, 1)}>
+                      →
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* ---------- Options ---------- */}
         <div className="variants">
           <div className="options-label">Options (versions)</div>
           <p className="muted small" style={{ margin: 0 }}>
@@ -432,56 +569,83 @@ function ProductForm({ initial, onDone }) {
           </p>
           {variants.map((v, i) => (
             <div key={v.id || `new-${i}`} className="variant-row">
-              <input
-                placeholder="Option name, e.g. 8-pod kit"
-                value={v.name}
-                onChange={(e) => updateVariant(i, 'name', e.target.value)}
-              />
+              <input placeholder="Option name, e.g. 8-pod kit" value={v.name} onChange={(e) => vOps.update(i, 'name', e.target.value)} />
               <input
                 type="number"
                 step="0.01"
                 min="0"
                 placeholder={p.price ? `${p.price} (main)` : 'Price (optional)'}
                 value={v.price}
-                onChange={(e) => updateVariant(i, 'price', e.target.value)}
+                onChange={(e) => vOps.update(i, 'price', e.target.value)}
               />
               <label className="variant-check">
-                <input
-                  type="checkbox"
-                  checked={v.active !== false}
-                  onChange={(e) => updateVariant(i, 'active', e.target.checked)}
-                />
+                <input type="checkbox" checked={v.active !== false} onChange={(e) => vOps.update(i, 'active', e.target.checked)} />
                 For sale
               </label>
-              <label className="variant-photo">
-                {v.image_url ? <img src={v.image_url} alt="" className="cart-thumb" /> : 'Photo'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                  onChange={(e) => upload(e.target.files?.[0], (url) => updateVariant(i, 'image_url', url))}
-                />
-              </label>
+              <PhotoDrop
+                compact
+                multiple={false}
+                onFiles={async (files) => {
+                  const [url] = await uploadFiles(files);
+                  if (url) vOps.update(i, 'image_url', url);
+                }}
+              >
+                {v.image_url ? <img src={v.image_url} alt="" /> : <span>Drop photo</span>}
+              </PhotoDrop>
               <div className="row-actions">
-                <button type="button" className="btn btn-small btn-outline" disabled={i === 0} onClick={() => moveVariant(i, -1)}>↑</button>
-                <button type="button" className="btn btn-small btn-outline" disabled={i === variants.length - 1} onClick={() => moveVariant(i, 1)}>↓</button>
-                <button type="button" className="btn btn-small btn-danger" onClick={() => removeVariant(i)}>Remove</button>
+                <button type="button" className="btn btn-small btn-outline" disabled={i === 0} onClick={() => vOps.move(i, -1)} aria-label="Move up">↑</button>
+                <button type="button" className="btn btn-small btn-outline" disabled={i === variants.length - 1} onClick={() => vOps.move(i, 1)} aria-label="Move down">↓</button>
+                <button type="button" className="btn btn-small btn-danger" onClick={() => vOps.remove(i)}>Remove</button>
               </div>
             </div>
           ))}
           <div>
-            <button type="button" className="btn btn-small btn-outline" onClick={addVariant}>
+            <button type="button" className="btn btn-small btn-outline" onClick={() => setVariants((prev) => [...prev, { name: '', price: '', image_url: '', active: true }])}>
               + Add option
             </button>
           </div>
         </div>
-        {msg && <div className="alert alert-success">{msg}</div>}
+
+        {/* ---------- Accessories ---------- */}
+        <div className="variants accessories-admin">
+          <div className="options-label">Accessories (add-ons)</div>
+          <p className="muted small" style={{ margin: 0 }}>
+            Shown behind a &ldquo;+ Add Accessories&rdquo; button on the product page. Each one adds its price on top of
+            whichever option the customer picked.
+          </p>
+          {accessories.map((a, i) => (
+            <div key={a.id || `new-${i}`} className="acc-admin-row">
+              <input placeholder="Accessory name, e.g. Wiring harness" value={a.name} onChange={(e) => aOps.update(i, 'name', e.target.value)} />
+              <div className="plus-price">
+                <span>+$</span>
+                <input type="number" step="0.01" min="0" placeholder="0.00" value={a.price} onChange={(e) => aOps.update(i, 'price', e.target.value)} />
+              </div>
+              <label className="variant-check">
+                <input type="checkbox" checked={a.active !== false} onChange={(e) => aOps.update(i, 'active', e.target.checked)} />
+                For sale
+              </label>
+              <div className="row-actions">
+                <button type="button" className="btn btn-small btn-outline" disabled={i === 0} onClick={() => aOps.move(i, -1)} aria-label="Move up">↑</button>
+                <button type="button" className="btn btn-small btn-outline" disabled={i === accessories.length - 1} onClick={() => aOps.move(i, 1)} aria-label="Move down">↓</button>
+                <button type="button" className="btn btn-small btn-danger" onClick={() => aOps.remove(i)}>Remove</button>
+              </div>
+            </div>
+          ))}
+          <div>
+            <button type="button" className="btn btn-small btn-outline" onClick={() => setAccessories((prev) => [...prev, { name: '', price: '', active: true }])}>
+              + Add accessory
+            </button>
+          </div>
+        </div>
+
+        {error && <div className="alert alert-error">{error}</div>}
+        {msg && !error && <div className="alert alert-success">{msg}</div>}
         <div className="row-actions">
-          <button className="btn btn-primary" disabled={busy}>
-            {busy ? 'Working…' : 'Save'}
+          <button className="btn btn-primary" disabled={busy || uploading > 0}>
+            {busy ? 'Saving…' : 'Save'}
           </button>
           <button type="button" className="btn btn-outline" onClick={onDone}>
-            Cancel
+            {isNew ? 'Cancel' : 'Close'}
           </button>
           {!isNew && (
             <button type="button" className="btn btn-danger" onClick={remove} disabled={busy}>

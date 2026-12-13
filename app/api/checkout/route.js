@@ -26,6 +26,7 @@ export async function POST(request) {
     .map((i) => ({
       product_id: String(i.product_id || i.id || ''),
       variant_id: i.variant_id ? String(i.variant_id) : null,
+      accessory_ids: (Array.isArray(i.accessory_ids) ? i.accessory_ids : []).map(String).slice(0, 20),
       qty: Math.min(99, Math.max(0, parseInt(i.qty, 10) || 0)),
     }))
     .filter((i) => i.qty > 0 && i.product_id);
@@ -48,6 +49,13 @@ export async function POST(request) {
     .in('product_id', wanted.map((i) => i.product_id));
   const variants = variantRows || [];
 
+  // Accessories for these products (empty if that table isn't set up)
+  const { data: accRows } = await supabase
+    .from('product_accessories')
+    .select('id, product_id, name, price_cents, active')
+    .in('product_id', wanted.map((i) => i.product_id));
+  const accessoryList = accRows || [];
+
   const unavailable = NextResponse.json(
     { error: 'One of the items in your cart is no longer available. Please remove it and try again.' },
     { status: 400 }
@@ -57,6 +65,16 @@ export async function POST(request) {
   for (const w of wanted) {
     const p = (products || []).find((x) => x.id === w.product_id);
     if (!p || p.status !== 'active') return unavailable;
+
+    // Accessories must belong to this product and be for sale
+    const accs = [];
+    for (const id of [...new Set(w.accessory_ids)]) {
+      const a = accessoryList.find((x) => x.id === id && x.product_id === p.id && x.active);
+      if (!a) return unavailable;
+      accs.push(a);
+    }
+    const accTotal = accs.reduce((sum, a) => sum + Math.max(0, a.price_cents), 0);
+    const accLabel = accs.length ? ` (+ ${accs.map((a) => a.name).join(', ')})` : '';
     const options = variants.filter((v) => v.product_id === p.id && v.active);
 
     if (options.length > 0) {
@@ -69,14 +87,22 @@ export async function POST(request) {
       lines.push({
         id: p.id,
         variant_id: v.id,
-        name: `${p.name} — ${v.name}`,
-        price_cents: price,
+        accessory_ids: accs.map((a) => a.id),
+        name: `${p.name} — ${v.name}${accLabel}`,
+        price_cents: price + accTotal,
         image_url: v.image_url || p.image_url,
         qty: w.qty,
       });
     } else {
       if (w.variant_id || p.price_cents <= 0) return unavailable;
-      lines.push({ ...p, variant_id: null, qty: w.qty });
+      lines.push({
+        ...p,
+        variant_id: null,
+        accessory_ids: accs.map((a) => a.id),
+        name: p.name + accLabel,
+        price_cents: p.price_cents + accTotal,
+        qty: w.qty,
+      });
     }
   }
 
@@ -125,6 +151,7 @@ export async function POST(request) {
     items: lines.map((l) => ({
       id: l.id,
       variant_id: l.variant_id,
+      accessory_ids: l.accessory_ids,
       name: l.name,
       qty: l.qty,
       price_cents: l.price_cents,

@@ -21,6 +21,7 @@ export default function CartPage() {
           items: items.map((i) => ({
             product_id: i.product_id || i.id,
             variant_id: i.variant_id || null,
+            accessory_ids: i.accessory_ids || [],
             qty: i.qty,
           })),
         }),

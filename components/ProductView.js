@@ -3,33 +3,80 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useCart } from './CartProvider';
-import { activeVariants, formatPrice, variantPrice } from '@/lib/products';
+import {
+  activeAccessories,
+  activeVariants,
+  formatPrice,
+  productImages,
+  variantPrice,
+} from '@/lib/products';
 
 export default function ProductView({ product }) {
   const { addItem } = useCart();
   const variants = activeVariants(product);
+  const accessories = activeAccessories(product);
+  const photos = productImages(product);
+
   const [selectedId, setSelectedId] = useState(variants[0]?.id || null);
+  const [chosenAcc, setChosenAcc] = useState([]); // accessory ids
+  const [accOpen, setAccOpen] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
 
   const variant = variants.find((v) => v.id === selectedId) || null;
   const comingSoon = product.status === 'coming_soon';
-  const price = variantPrice(product, variant);
-  const image = (variant && variant.image_url) || product.image_url;
+  const basePrice = variantPrice(product, variant);
+  const pickedAcc = accessories.filter((a) => chosenAcc.includes(a.id));
+  const accTotal = pickedAcc.reduce((sum, a) => sum + a.price_cents, 0);
+  const unitPrice = basePrice + accTotal;
+
+  // The chosen option's photo shows first; otherwise the product's gallery
+  const gallery = variant && variant.image_url ? [variant.image_url, ...photos] : photos;
+  const mainPhoto = gallery[Math.min(photoIndex, gallery.length - 1)] || '';
+
   const specs = (product.specs || '')
     .split('\n')
     .map((s) => s.trim())
     .filter(Boolean);
 
+  function toggleAcc(id) {
+    setAdded(false);
+    setChosenAcc((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
   return (
     <div className="product-detail">
-      <div className="detail-image">
-        {image ? <img src={image} alt={product.name} /> : <div className="image-placeholder">Photo coming</div>}
+      <div>
+        <div className="detail-image">
+          {mainPhoto ? <img src={mainPhoto} alt={product.name} /> : <div className="image-placeholder">Photo coming</div>}
+        </div>
+        {gallery.length > 1 && (
+          <div className="thumbs">
+            {gallery.map((src, i) => (
+              <button
+                key={src + i}
+                type="button"
+                className={i === photoIndex ? 'thumb active' : 'thumb'}
+                onClick={() => setPhotoIndex(i)}
+                aria-label={`Photo ${i + 1}`}
+              >
+                <img src={src} alt="" />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div>
         <span className="category">{product.category}</span>
         <h1>{product.name}</h1>
-        <div className="detail-price">{comingSoon ? 'Coming soon' : formatPrice(price)}</div>
+        <div className="detail-price">{comingSoon ? 'Coming soon' : formatPrice(unitPrice)}</div>
+        {!comingSoon && pickedAcc.length > 0 && (
+          <div className="price-breakdown">
+            {variant ? variant.name : product.name} {formatPrice(basePrice)} + {pickedAcc.length}{' '}
+            {pickedAcc.length === 1 ? 'accessory' : 'accessories'} {formatPrice(accTotal)}
+          </div>
+        )}
         <p className="pre">{product.description}</p>
         {specs.length > 0 && (
           <ul className="specs">
@@ -52,6 +99,7 @@ export default function ProductView({ product }) {
                   className={v.id === selectedId ? 'option active' : 'option'}
                   onClick={() => {
                     setSelectedId(v.id);
+                    setPhotoIndex(0);
                     setAdded(false);
                   }}
                 >
@@ -60,6 +108,34 @@ export default function ProductView({ product }) {
                 </button>
               ))}
             </div>
+          </div>
+        )}
+
+        {!comingSoon && accessories.length > 0 && (
+          <div className="accessories">
+            <button
+              type="button"
+              className={accOpen ? 'acc-toggle open' : 'acc-toggle'}
+              onClick={() => setAccOpen(!accOpen)}
+              aria-expanded={accOpen}
+            >
+              {accOpen
+                ? '− Hide accessories'
+                : pickedAcc.length > 0
+                  ? `+ Add Accessories (${pickedAcc.length} added)`
+                  : '+ Add Accessories'}
+            </button>
+            {accOpen && (
+              <div className="acc-list">
+                {accessories.map((a) => (
+                  <label key={a.id} className="acc-row">
+                    <input type="checkbox" checked={chosenAcc.includes(a.id)} onChange={() => toggleAcc(a.id)} />
+                    <span className="acc-name">{a.name}</span>
+                    <span className="acc-price">+{formatPrice(a.price_cents)}</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -82,11 +158,11 @@ export default function ProductView({ product }) {
             <button
               className="btn btn-primary"
               onClick={() => {
-                addItem(product, qty, variant);
+                addItem(product, qty, variant, pickedAcc);
                 setAdded(true);
               }}
             >
-              Add to cart — {formatPrice(price * qty)}
+              Add to cart — {formatPrice(unitPrice * qty)}
             </button>
             {added && (
               <Link href="/cart" className="btn btn-outline">
